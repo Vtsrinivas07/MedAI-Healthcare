@@ -3,58 +3,6 @@ import ChatLayout from '../components/ChatLayout';
 import { Link, useNavigate } from 'react-router-dom';
 import { Clock, CheckCircle2, Bell, Package, ShoppingCart, MessageCircle, X, Plus, Pill, FileText, Sparkles } from 'lucide-react';
 
-function PrescriptionBanner() {
-  const [ap, setAp] = useState(null);
-  const [applying, setApplying] = useState(false);
-  const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    try { setAp(JSON.parse(localStorage.getItem('activePrescription') || 'null')); } catch {}
-  }, []);
-
-  if (!ap) return null;
-
-  const addReminders = async () => {
-    if (!ap.medicines?.length) return;
-    setApplying(true);
-    try {
-      const token = localStorage.getItem('authToken');
-      await fetch('http://localhost:8000/api/medicine/bulk-reminders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ medicines: ap.medicines }),
-      });
-      setDone(true);
-      window.location.reload();
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setApplying(false);
-    }
-  };
-
-  return (
-    <div className="mx-4 md:mx-8 mt-6 p-4 rounded-2xl bg-gradient-to-r from-purple-500/10 to-blue-500/10 border border-purple-500/20 flex flex-wrap items-center gap-3">
-      <div className="flex items-center gap-2 flex-1 min-w-0">
-        <Sparkles className="w-5 h-5 text-purple-400 flex-shrink-0" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">Prescription: {ap.diagnosis}</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{ap.medicines?.length || 0} medicines prescribed by {ap.doctor_name || 'your doctor'}</p>
-        </div>
-      </div>
-      {done ? (
-        <span className="text-xs font-semibold text-green-500">✓ Reminders Added</span>
-      ) : (
-        <button onClick={addReminders} disabled={applying} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold transition-colors disabled:opacity-60">
-          <Bell className="w-3.5 h-3.5" />
-          {applying ? 'Adding...' : `Add ${ap.medicines?.length || 0} Reminders`}
-        </button>
-      )}
-      <Link to="/prescriptions" className="text-xs text-blue-500 hover:underline flex-shrink-0">View Prescription</Link>
-    </div>
-  );
-}
-
 const TIME_PERIODS = [
   { id: 'morning', label: 'Morning', time: '6:00 AM - 12:00 PM', icon: '🌅', startHour: 6, endHour: 12 },
   { id: 'afternoon', label: 'Afternoon', time: '12:00 PM - 6:00 PM', icon: '🌞', startHour: 12, endHour: 18 },
@@ -668,7 +616,6 @@ export default function MedicineReminder() {
   return (
     <ChatLayout>
       <div className="flex-1 overflow-y-auto">
-        <PrescriptionBanner />
         <main className="flex-1 w-full max-w-7xl mx-auto py-8 px-4 md:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <ScheduleTimeline reminders={reminders} loading={remindersLoading} onRefresh={loadReminders} />

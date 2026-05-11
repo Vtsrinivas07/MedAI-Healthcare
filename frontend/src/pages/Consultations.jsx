@@ -80,7 +80,8 @@ export default function Consultations() {
   const navigate = useNavigate();
   const [consultations, setConsultations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('all'); // all, upcoming, completed, cancelled
+  const [filter, setFilter] = useState('all');
+  const [selectedConsultation, setSelectedConsultation] = useState(null);
 
   useEffect(() => {
     fetchConsultations();
@@ -140,16 +141,21 @@ export default function Consultations() {
   };
 
   const getTypeIcon = (type) => {
-    switch (type) {
-      case 'video':
-        return <Video className="w-5 h-5" />;
-      case 'phone':
-        return <Phone className="w-5 h-5" />;
-      case 'chat':
-        return <MessageSquare className="w-5 h-5" />;
-      default:
-        return <Stethoscope className="w-5 h-5" />;
-    }
+    const t = (type || '').toLowerCase();
+    if (t.includes('video')) return <Video className="w-5 h-5" />;
+    if (t.includes('voice') || t.includes('phone')) return <Phone className="w-5 h-5" />;
+    if (t.includes('message') || t.includes('chat')) return <MessageSquare className="w-5 h-5" />;
+    return <Stethoscope className="w-5 h-5" />;
+  };
+
+  // Normalize consultation type label for display
+  const getTypeLabel = (type) => {
+    const t = (type || '').toLowerCase();
+    if (t.includes('video')) return 'Video';
+    if (t.includes('voice') || t.includes('phone')) return 'Voice Call';
+    if (t.includes('message') || t.includes('chat')) return 'Chat';
+    if (t.includes('in-person') || t.includes('person')) return 'In-Person';
+    return type || 'In-Person';
   };
 
   const filteredConsultations = consultations.filter(consultation => {
@@ -256,22 +262,24 @@ export default function Consultations() {
                           {consultation.time || new Date(consultation.appointment_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </div>
                         <div className={`flex items-center gap-2 px-2 py-1 rounded-lg ${
-                          consultation.consultation_type === 'video' ? 'bg-blue-900/30 text-blue-400' :
-                          consultation.consultation_type === 'phone' ? 'bg-green-900/30 text-green-400' :
+                          consultation.consultation_type?.toLowerCase().includes('video') ? 'bg-blue-900/30 text-blue-400' :
+                          consultation.consultation_type?.toLowerCase().includes('voice') || consultation.consultation_type?.toLowerCase().includes('phone') ? 'bg-green-900/30 text-green-400' :
                           'bg-purple-900/30 text-purple-400'
                         }`}>
                           {getTypeIcon(consultation.consultation_type)}
-                          {consultation.consultation_type?.charAt(0).toUpperCase() + consultation.consultation_type?.slice(1)}
+                          {getTypeLabel(consultation.consultation_type)}
                         </div>
                       </div>
                     </div>
                     <div className="flex gap-2 mt-4 md:mt-0">
-                      {consultation.status === 'upcoming' || consultation.status === 'scheduled' ? (
+                      {(consultation.status === 'upcoming' || consultation.status === 'scheduled') ? (
                         <button
                           onClick={() => {
-                            if (consultation.consultation_type === 'video') {
+                            const t = (consultation.consultation_type || '').toLowerCase();
+                            if (t.includes('video') && consultation.meeting_link) {
                               window.open(consultation.meeting_link, '_blank');
-                            } else if (consultation.consultation_type === 'chat') {
+                            } else {
+                              // Navigate to chatbot for all other types
                               navigate('/chatbot');
                             }
                           }}
@@ -281,7 +289,7 @@ export default function Consultations() {
                         </button>
                       ) : null}
                       <button
-                        onClick={() => navigate(`/consultations/${consultation._id || consultation.id}`)}
+                        onClick={() => setSelectedConsultation(consultation)}
                         className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium transition flex items-center gap-2"
                       >
                         <FileText className="w-4 h-4" />
@@ -320,6 +328,81 @@ export default function Consultations() {
           )}
         </main>
       </div>
+
+      {/* Detail Modal */}
+      {selectedConsultation && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={() => setSelectedConsultation(null)}
+        >
+          <div
+            className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-lg shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-6 border-b border-gray-700">
+              <h3 className="text-white font-bold text-lg">Consultation Details</h3>
+              <button
+                onClick={() => setSelectedConsultation(null)}
+                className="p-2 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-white font-semibold text-base">{selectedConsultation.doctor_name || 'Doctor'}</p>
+                  <p className="text-gray-400 text-sm">{selectedConsultation.specialization || 'General Physician'}</p>
+                </div>
+                <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(selectedConsultation.status)}`}>
+                  {selectedConsultation.status}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Date</p>
+                  <p className="text-white font-medium">{selectedConsultation.date || '—'}</p>
+                </div>
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Time</p>
+                  <p className="text-white font-medium">{selectedConsultation.time || '—'}</p>
+                </div>
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Type</p>
+                  <p className="text-white font-medium">{getTypeLabel(selectedConsultation.consultation_type)}</p>
+                </div>
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Fee</p>
+                  <p className="text-white font-medium">{selectedConsultation.fee ? `₹${selectedConsultation.fee}` : '—'}</p>
+                </div>
+              </div>
+              {selectedConsultation.chief_complaint && (
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Chief Complaint</p>
+                  <p className="text-white text-sm">{selectedConsultation.chief_complaint}</p>
+                </div>
+              )}
+              {selectedConsultation.notes && (
+                <div className="bg-gray-800 rounded-xl p-3">
+                  <p className="text-gray-400 text-xs mb-1">Notes</p>
+                  <p className="text-white text-sm leading-relaxed">{selectedConsultation.notes}</p>
+                </div>
+              )}
+              {(selectedConsultation.status === 'scheduled' || selectedConsultation.status === 'upcoming') && (
+                <button
+                  onClick={() => {
+                    setSelectedConsultation(null);
+                    navigate('/chatbot');
+                  }}
+                  className="w-full py-3 bg-primary hover:bg-blue-600 text-white rounded-xl font-semibold transition"
+                >
+                  Join Consultation
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </ChatLayout>
   );
 }

@@ -8,6 +8,7 @@ import io
 import logging
 from typing import Dict, Optional
 
+import numpy as np
 import timm
 import torch
 import torch.nn as nn
@@ -311,46 +312,241 @@ class ImageDiagnosisService:
                     probabilities = torch.nn.functional.softmax(logits, dim=1)
                     probs = probabilities[0].cpu().numpy()
 
-            # Get top prediction (highest probability mass)
-            top_idx = int(probs.argmax())
-            top_disease = class_names[top_idx]
-            top_confidence = float(probs[top_idx])
-
-            # Get all predictions sorted by confidence
-            all_predictions = [
-                {
-                    'disease': class_names[i],
-                    'confidence': float(probs[i])
-                }
-                for i in range(len(class_names))
-            ]
-            all_predictions.sort(key=lambda x: x['confidence'], reverse=True)
-
-            # Multi-label (MedMNIST Chest): threshold per-class probability
-            if multi_label:
-                meets_threshold = top_confidence >= max(0.35, self.confidence_threshold * 0.5)
+            # Use specialized classification methods based on modality
+            if modality == 'skin':
+                classification_result = self._classify_skin(probs, class_names)
+            elif modality == 'chest':
+                classification_result = self._classify_chest(probs, class_names)
+            elif modality == 'eye':
+                classification_result = self._classify_eye(probs, class_names)
+            elif modality == 'brain':
+                classification_result = self._classify_brain(probs, class_names)
             else:
-                meets_threshold = top_confidence >= self.confidence_threshold
+                # Fallback to generic classification
+                top_idx = int(probs.argmax())
+                classification_result = {
+                    'disease': class_names[top_idx],
+                    'confidence': float(probs[top_idx]),
+                    'meets_threshold': float(probs[top_idx]) >= self.confidence_threshold,
+                    'all_predictions': [
+                        {'disease': class_names[i], 'confidence': float(probs[i])}
+                        for i in range(len(class_names))
+                    ],
+                    'classification_type': 'generic'
+                }
+                classification_result['all_predictions'].sort(key=lambda x: x['confidence'], reverse=True)
 
+            # Build result
             result = {
                 'modality': modality,
-                'disease': top_disease,
-                'confidence': top_confidence,
-                'all_predictions': all_predictions,
-                'meets_threshold': meets_threshold,
                 'multi_label': multi_label,
+                **classification_result
             }
+            
+            # Add warning for brain/organ modality with low confidence
+            if modality == 'brain' and result['confidence'] < 0.7:
+                result['warning'] = (
+                    "Note: The 'brain' model is trained on abdominal CT scan slices (cross-sections) "
+                    "from OrganSMNIST dataset. It may not accurately classify full bone images, "
+                    "3D renderings, or images outside the training distribution. "
+                    "For best results, use CT scan slices showing organ cross-sections."
+                )
 
-            logger.info(
-                f"🔍 Prediction ({modality}): {top_disease} ({top_confidence:.2%})"
-                + (" [multi-label]" if multi_label else "")
-            )
+            # Enhanced logging based on modality
+            if modality == 'chest' and 'detected_conditions' in result:
+                logger.info(
+                    f"🔍 Prediction (chest): {result['num_conditions']} condition(s) detected - "
+                    f"Primary: {result['disease']} ({result['confidence']:.2%})"
+                )
+            elif modality == 'eye' and 'uncertainty' in result:
+                logger.info(
+                    f"🔍 Prediction (eye): {result['disease']} ({result['confidence']:.2%}) - "
+                    f"Certainty: {result['certainty_level']}"
+                )
+            elif modality == 'brain' and 'differential_diagnosis' in result:
+                logger.info(
+                    f"🔍 Prediction (brain): {result['disease']} ({result['confidence']:.2%}) - "
+                    f"Top-3 differential provided"
+                )
+            else:
+                logger.info(
+                    f"🔍 Prediction ({modality}): {result['disease']} ({result['confidence']:.2%})"
+                )
 
             return result
 
         except Exception as e:
             logger.error(f"Error during prediction: {e}")
             raise
+
+    def _classify_skin(self, probs: np.ndarray, class_names: list) -> Dict:
+        """
+        Skin classification - Single-label with softmax, high threshold (0.6)
+        
+        Returns top prediction with high confidence requirement
+        """
+        top_idx = int(probs.argmax())
+        top_disease = class_names[top_idx]
+        top_confidence = float(probs[top_idx])
+        
+        # High threshold for skin conditions
+        meets_threshold = top_confidence >= 0.6
+        
+        # Get all predictions sorted
+        all_predictions = [
+            {'disease': class_names[i], 'confidence': float(probs[i])}
+            for i in range(len(class_names))
+        ]
+        all_predictions.sort(key=lambda x: x['confidence'], reverse=True)
+        
+        return {
+            'disease': top_disease,
+            'confidence': top_confidence,
+            'meets_threshold': meets_threshold,
+            'all_predictions': all_predictions,
+            'classification_type': 'single-label',
+            'threshold_used': 0.6
+        }
+    
+    def _classify_chest(self, probs: np.ndarray, class_names: list) -> Dict:
+        """
+        Chest classification - Multi-label with sigmoid, lower threshold (0.35)
+        
+        Returns all detected conditions above threshold
+        """
+        threshold = 0.35
+        
+        # Find all conditions above threshold
+        detected_conditions = []
+        for i, prob in enumerate(probs):
+            if prob >= threshold:
+                detected_conditions.append({
+                    'disease': class_names[i],
+                    'confidence': float(prob)
+                })
+        
+        # Sort by confidence
+        detected_conditions.sort(key=lambda x: x['confidence'], reverse=True)
+        
+        # Primary diagnosis is highest confidence
+        if detected_conditions:
+            primary = detected_conditions[0]
+            top_disease = primary['disease']
+            top_confidence = primary['confidence']
+        else:
+            # If nothing above threshold, return highest anyway
+            top_idx = int(probs.argmax())
+            top_disease = class_names[top_idx]
+            top_confidence = float(probs[top_idx])
+            detected_conditions = [{'disease': top_disease, 'confidence': top_confidence}]
+        
+        # Get all predictions sorted
+        all_predictions = [
+            {'disease': class_names[i], 'confidence': float(probs[i])}
+            for i in range(len(class_names))
+        ]
+        all_predictions.sort(key=lambda x: x['confidence'], reverse=True)
+        
+        return {
+            'disease': top_disease,
+            'confidence': top_confidence,
+            'meets_threshold': len(detected_conditions) > 0,
+            'detected_conditions': detected_conditions,  # All conditions above threshold
+            'num_conditions': len(detected_conditions),
+            'all_predictions': all_predictions,
+            'classification_type': 'multi-label',
+            'threshold_used': threshold
+        }
+    
+    def _classify_eye(self, probs: np.ndarray, class_names: list) -> Dict:
+        """
+        Eye classification - Single-label with softmax, includes uncertainty metric
+        
+        Returns top prediction with uncertainty analysis
+        """
+        top_idx = int(probs.argmax())
+        top_disease = class_names[top_idx]
+        top_confidence = float(probs[top_idx])
+        
+        # Calculate uncertainty metrics
+        # Entropy: measure of prediction uncertainty
+        epsilon = 1e-10  # Avoid log(0)
+        entropy = -np.sum(probs * np.log(probs + epsilon))
+        max_entropy = np.log(len(class_names))  # Maximum possible entropy
+        normalized_entropy = entropy / max_entropy  # 0 = certain, 1 = uncertain
+        
+        # Confidence gap: difference between top 2 predictions
+        sorted_probs = np.sort(probs)[::-1]
+        confidence_gap = float(sorted_probs[0] - sorted_probs[1]) if len(sorted_probs) > 1 else 1.0
+        
+        # Overall uncertainty score (0 = certain, 1 = uncertain)
+        uncertainty = (normalized_entropy + (1 - confidence_gap)) / 2
+        
+        # Certainty level
+        if uncertainty < 0.2:
+            certainty_level = "high"
+        elif uncertainty < 0.5:
+            certainty_level = "medium"
+        else:
+            certainty_level = "low"
+        
+        meets_threshold = top_confidence >= 0.6
+        
+        # Get all predictions sorted
+        all_predictions = [
+            {'disease': class_names[i], 'confidence': float(probs[i])}
+            for i in range(len(class_names))
+        ]
+        all_predictions.sort(key=lambda x: x['confidence'], reverse=True)
+        
+        return {
+            'disease': top_disease,
+            'confidence': top_confidence,
+            'meets_threshold': meets_threshold,
+            'uncertainty': float(uncertainty),
+            'certainty_level': certainty_level,
+            'confidence_gap': confidence_gap,
+            'entropy': float(normalized_entropy),
+            'all_predictions': all_predictions,
+            'classification_type': 'single-label',
+            'threshold_used': 0.6
+        }
+    
+    def _classify_brain(self, probs: np.ndarray, class_names: list) -> Dict:
+        """
+        Brain/Organ classification - Single-label with softmax, returns top-3 differential diagnosis
+        
+        Returns primary diagnosis plus top-3 alternatives for differential diagnosis
+        """
+        top_idx = int(probs.argmax())
+        top_disease = class_names[top_idx]
+        top_confidence = float(probs[top_idx])
+        
+        meets_threshold = top_confidence >= 0.6
+        
+        # Get all predictions sorted
+        all_predictions = [
+            {'disease': class_names[i], 'confidence': float(probs[i])}
+            for i in range(len(class_names))
+        ]
+        all_predictions.sort(key=lambda x: x['confidence'], reverse=True)
+        
+        # Top-3 differential diagnosis
+        differential_diagnosis = all_predictions[:3]
+        
+        # Calculate confidence distribution
+        top3_sum = sum(p['confidence'] for p in differential_diagnosis)
+        
+        return {
+            'disease': top_disease,
+            'confidence': top_confidence,
+            'meets_threshold': meets_threshold,
+            'differential_diagnosis': differential_diagnosis,  # Top-3 alternatives
+            'top3_confidence_sum': float(top3_sum),
+            'all_predictions': all_predictions,
+            'classification_type': 'single-label',
+            'threshold_used': 0.6
+        }
 
     def predict_from_file(self, file_path: str, modality: str = "skin") -> Dict:
         """

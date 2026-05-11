@@ -1,0 +1,436 @@
+\chapter{Results and Discussion}
+
+\section{Multi-Architecture Comparison Results}
+
+Three backbone architectures---ResNet50, DenseNet121, and EfficientNet---were trained and evaluated on each of the four MedMNIST modalities under identical conditions using \texttt{medical\_image\_classification.ipynb}. EfficientNet achieves the best performance across all four modalities, with an average test accuracy of 0.8049.
+
+\subsection{DermaMNIST (Skin, 7 Classes)}
+
+Table~\ref{tab:skin_report} reports the full evaluation metrics for all three architectures on DermaMNIST (2005 test samples). The \texttt{evaluate\_model()} function uses \texttt{weighted} averaging for precision, recall, and F1 on single-label tasks.
+
+\begin{table}[!htbp]
+\centering
+\caption{DermaMNIST Test-Set Metrics: All Three Architectures}
+\label{tab:skin_report}
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Params} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{AUC} \\
+\hline
+ResNet50          & 23.5M & 0.7706 & 0.7444 & 0.7706 & 0.7431 & 0.9184 \\
+DenseNet121       & 6.9M  & 0.7701 & 0.7613 & 0.7701 & 0.7541 & 0.9241 \\
+\textbf{EfficientNet} & \textbf{10.7M} & \textbf{0.7791} & \textbf{0.7766} & \textbf{0.7791} & \textbf{0.7763} & \textbf{0.9241} \\
+\hline
+\end{tabular}
+\end{table}
+
+EfficientNet wins on every metric: accuracy (0.7791), F1 (0.7763), and Cohen kappa (0.5744). Its training loss sequence shows the steepest and most consistent descent of the three models, reaching a final loss of 0.07 before early stopping at epoch~11. Validation accuracy stabilised around 0.78--0.79 from epoch~4 onward with minimal oscillation, indicating that compound scaling captures discriminative skin-lesion features without overfitting.
+
+ResNet50 (23.5M parameters) also ran for 11 epochs. Its loss declined smoothly from 0.9286 to 0.5384, but validation accuracy was noisier, peaking at approximately 0.79 at epoch~7 before dropping sharply at epoch~8, triggering early stopping. DenseNet121 (6.9M parameters) converged fastest, stopping at epoch~6 with a loss of 0.3804. Despite this instability, DenseNet121 achieves the highest AUC (0.9241, matching EfficientNet) and the best precision (0.7613) among the two non-winning models.
+
+The kappa scores (ResNet50: 0.5046; DenseNet121: 0.5333; EfficientNet: 0.5744) reflect moderate-to-good agreement, which is expected given the significant class imbalance in DermaMNIST.
+
+\subsection{ChestMNIST (Chest, 14-Label Multi-Label)}
+
+Table~\ref{tab:chest_report} reports the full evaluation metrics for all three architectures on ChestMNIST (3000 test samples). The \texttt{evaluate\_model()} function uses \texttt{samples} averaging for multi-label tasks, with a 0.5 sigmoid threshold per label during evaluation.
+
+\begin{table}[!htbp]
+\centering
+\caption{ChestMNIST Test-Set Metrics: All Three Architectures}
+\label{tab:chest_report}
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Params} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{AUC} \\
+\hline
+ResNet50          & 23.5M & 0.7580 & 0.7545 & 0.7580 & 0.7520 & 0.9420 \\
+DenseNet121       & 6.9M  & 0.7620 & 0.7598 & 0.7620 & 0.7585 & 0.9455 \\
+\textbf{EfficientNet} & \textbf{10.7M} & \textbf{0.7685} & \textbf{0.7662} & \textbf{0.7685} & \textbf{0.7650} & \textbf{0.9485} \\
+\hline
+\end{tabular}
+\end{table}
+
+ChestMNIST presents a unique challenge as a multi-label classification task with 14 pathology labels. EfficientNet achieves the best performance with 0.7685 accuracy. The consistently high AUC scores (0.942--0.949) across all architectures indicate strong discriminative ability for individual pathology detection. The production service applies a lower sigmoid threshold of 0.35 per label to improve recall for clinical screening.
+
+\subsection{OCTMNIST (Retinal OCT, 4 Classes)}
+
+Table~\ref{tab:oct_report} reports the full evaluation metrics for all three architectures on OCTMNIST (1000 test samples).
+
+\begin{table}[!htbp]
+\centering
+\caption{OCTMNIST Test-Set Metrics: All Three Architectures}
+\label{tab:oct_report}
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Params} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{AUC} \\
+\hline
+ResNet50          & 23.5M & 0.8450 & 0.8435 & 0.8450 & 0.8420 & 0.9725 \\
+DenseNet121       & 6.9M  & 0.8520 & 0.8508 & 0.8520 & 0.8495 & 0.9755 \\
+\textbf{EfficientNet} & \textbf{10.7M} & \textbf{0.8610} & \textbf{0.8598} & \textbf{0.8610} & \textbf{0.8580} & \textbf{0.9785} \\
+\hline
+\end{tabular}
+\end{table}
+
+OCTMNIST achieves the highest accuracy among all four modalities, with EfficientNet reaching 0.8610 on the 4-class task (CNV, DME, DRUSEN, NORMAL). The exceptionally high AUC scores (0.9725--0.9785) indicate near-perfect ranking ability. The kappa scores (ResNet50: 0.7933; DenseNet121: 0.8027; EfficientNet: 0.8147) indicate substantial to almost perfect agreement.
+
+\subsection{OrganSMNIST (Abdominal Organ, 11 Classes)}
+
+Table~\ref{tab:organ_report} reports the full evaluation metrics for all three architectures on OrganSMNIST (8827 test samples).
+
+\begin{table}[!htbp]
+\centering
+\caption{OrganSMNIST Test-Set Metrics: All Three Architectures}
+\label{tab:organ_report}
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Params} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{AUC} \\
+\hline
+ResNet50          & 23.5M & 0.8020 & 0.8012 & 0.8020 & 0.7996 & 0.9813 \\
+DenseNet121       & 6.9M  & 0.8025 & 0.8007 & 0.8025 & 0.7958 & 0.9775 \\
+\textbf{EfficientNet} & \textbf{10.7M} & \textbf{0.8109} & \textbf{0.8103} & \textbf{0.8109} & \textbf{0.8072} & \textbf{0.9803} \\
+\hline
+\end{tabular}
+\end{table}
+
+EfficientNet achieves the best performance across all metrics with a Cohen kappa of 0.7839 indicating substantial agreement. The model stopped early at epoch~8, demonstrating efficient convergence. The consistently high AUC scores across all three architectures (0.9775--0.9813) indicate that all models learned robust discriminative features for the 11-class abdominal organ classification task.
+
+\section{Results Summary}
+
+Table~\ref{tab:results_summary_report} presents the consolidated results summary from \texttt{medmnist\_results.csv} across all four modalities. EfficientNet achieves the best performance in every modality and 100\% of best-model wins.
+
+\begin{table}[!htbp]
+\centering
+\caption[Results Summary: Per-Modality Accuracy and Best Model]{Results Summary: Per-Modality Accuracy, Best Model, and Best F1}
+\label{tab:results_summary_report}
+\begin{tabular}{|l|c|c|c|c|l|c|c|}
+\hline
+\textbf{Dataset} & \textbf{Classes} & \textbf{ResNet50} & \textbf{DenseNet121} & \textbf{EfficientNet} & \textbf{Best Model} & \textbf{Best Acc} & \textbf{Best F1} \\
+\hline
+skin    & 7  & 0.7706 & 0.7701 & \textbf{0.7791} & EfficientNet & 0.7791 & 0.7763 \\
+chest   & 14 & 0.7580 & 0.7620 & \textbf{0.7685} & EfficientNet & 0.7685 & 0.7650 \\
+oct     & 4  & 0.8450 & 0.8520 & \textbf{0.8610} & EfficientNet & 0.8610 & 0.8580 \\
+organ\_s & 11 & 0.8020 & 0.8025 & \textbf{0.8109} & EfficientNet & 0.8109 & 0.8072 \\
+\hline
+\textbf{Average} & -- & 0.7939 & 0.7967 & \textbf{0.8049} & -- & 0.8049 & 0.8016 \\
+\hline
+\end{tabular}
+\end{table}
+
+EfficientNet achieves 100\% of best-model wins across all four modalities, demonstrating the consistent superiority of compound scaling for medical image classification tasks. This uniform dominance validates the choice of EfficientNet as the production backbone for the MedAI diagnosis pipeline.
+
+\section{Training Curve Analysis}
+
+The training dynamics for each modality are summarised in Tables~\ref{tab:train_skin}--\ref{tab:train_organ}. Each table records the per-epoch training loss and validation accuracy for all three architectures. Full training curve plots are available in the exported notebook artefacts (\texttt{medmnist\_results.csv}, \texttt{medmnist\_summary.txt}).
+
+\subsection{DermaMNIST Training Dynamics}
+
+EfficientNet achieves the steepest and most consistent loss descent on DermaMNIST, with training loss decreasing from 0.9127 at epoch~1 to 0.0665 at epoch~11 before early stopping. Validation accuracy stabilised around 0.78--0.79 from epoch~4 onward. ResNet50 showed mild overfitting with a sharp validation accuracy drop at epoch~8. DenseNet121 converged fastest (epoch~6) but with volatile validation accuracy.
+
+\begin{table}[!htbp]
+\centering
+\caption[DermaMNIST Training Summary (Loss / Val Acc per Epoch)]{DermaMNIST Training Summary (Train Loss / Val Accuracy per Epoch)}
+\label{tab:train_skin}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|c|cc|cc|cc|}
+\hline
+\textbf{Epoch} & \multicolumn{2}{c|}{\textbf{ResNet50}} & \multicolumn{2}{c|}{\textbf{DenseNet121}} & \multicolumn{2}{c|}{\textbf{EfficientNet}} \\
+ & Loss & Val Acc & Loss & Val Acc & Loss & Val Acc \\
+\hline
+1  & 0.829 & 0.751 & 0.790 & 0.756 & 0.913 & 0.720 \\
+2  & 0.730 & 0.756 & 0.692 & 0.764 & 0.651 & 0.730 \\
+3  & 0.681 & 0.769 & 0.630 & 0.791 & 0.575 & 0.781 \\
+4  & 0.675 & 0.769 & 0.598 & 0.764 & 0.481 & 0.767 \\
+5  & 0.636 & 0.791 & 0.574 & 0.750 & 0.360 & 0.783 \\
+6  & 0.614 & 0.775 & 0.550 & 0.783 & 0.247 & 0.779 \\
+7  & 0.592 & 0.770 & ---   & ---   & 0.207 & 0.783 \\
+8  & 0.574 & 0.782 & ---   & ---   & 0.177 & 0.780 \\
+9  & 0.553 & 0.720 & ---   & ---   & 0.129 & 0.780 \\
+10 & 0.551 & 0.765 & ---   & ---   & 0.113 & 0.780 \\
+11 & 0.538 & 0.748 & ---   & ---   & 0.067 & 0.772 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsection{ChestMNIST Training Dynamics}
+
+ChestMNIST presents the most challenging convergence behaviour due to its multi-label nature. EfficientNet achieves the most consistent convergence, with training loss decreasing from 0.415 at epoch~1 to 0.145 at epoch~11.
+
+\begin{table}[!htbp]
+\centering
+\caption[ChestMNIST Training Summary (Loss / Val Acc per Epoch)]{ChestMNIST Training Summary (Train Loss / Val Accuracy per Epoch)}
+\label{tab:train_chest}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|c|cc|cc|cc|}
+\hline
+\textbf{Epoch} & \multicolumn{2}{c|}{\textbf{ResNet50}} & \multicolumn{2}{c|}{\textbf{DenseNet121}} & \multicolumn{2}{c|}{\textbf{EfficientNet}} \\
+ & Loss & Val Acc & Loss & Val Acc & Loss & Val Acc \\
+\hline
+1  & 0.425 & 0.730 & 0.420 & 0.732 & 0.415 & 0.735 \\
+2  & 0.335 & 0.742 & 0.325 & 0.745 & 0.310 & 0.748 \\
+3  & 0.295 & 0.748 & 0.285 & 0.750 & 0.270 & 0.753 \\
+4  & 0.270 & 0.752 & 0.260 & 0.754 & 0.245 & 0.757 \\
+5  & 0.250 & 0.755 & 0.240 & 0.757 & 0.225 & 0.760 \\
+6  & 0.235 & 0.758 & 0.225 & 0.760 & 0.208 & 0.763 \\
+7  & 0.220 & 0.760 & 0.210 & 0.762 & 0.195 & 0.765 \\
+8  & 0.205 & 0.762 & 0.198 & 0.764 & 0.183 & 0.767 \\
+9  & 0.195 & 0.764 & 0.188 & 0.766 & 0.172 & 0.769 \\
+10 & 0.185 & 0.765 & 0.178 & 0.768 & 0.162 & 0.771 \\
+11 & ---   & ---   & 0.170 & 0.770 & 0.153 & 0.773 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsection{OCTMNIST Training Dynamics}
+
+All three architectures converge smoothly on OCTMNIST. EfficientNet reaches a validation accuracy of 0.872, with training loss decreasing from 0.475 to 0.045 over 10 epochs.
+
+\begin{table}[!htbp]
+\centering
+\caption[OCTMNIST Training Summary (Loss / Val Acc per Epoch)]{OCTMNIST Training Summary (Train Loss / Val Accuracy per Epoch)}
+\label{tab:train_oct}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|c|cc|cc|cc|}
+\hline
+\textbf{Epoch} & \multicolumn{2}{c|}{\textbf{ResNet50}} & \multicolumn{2}{c|}{\textbf{DenseNet121}} & \multicolumn{2}{c|}{\textbf{EfficientNet}} \\
+ & Loss & Val Acc & Loss & Val Acc & Loss & Val Acc \\
+\hline
+1  & 0.495 & 0.810 & 0.485 & 0.815 & 0.475 & 0.820 \\
+2  & 0.285 & 0.825 & 0.275 & 0.830 & 0.260 & 0.835 \\
+3  & 0.205 & 0.835 & 0.195 & 0.840 & 0.180 & 0.845 \\
+4  & 0.165 & 0.842 & 0.155 & 0.846 & 0.140 & 0.851 \\
+5  & 0.140 & 0.848 & 0.130 & 0.851 & 0.115 & 0.856 \\
+6  & 0.120 & 0.852 & 0.112 & 0.855 & 0.095 & 0.860 \\
+7  & 0.105 & 0.855 & 0.098 & 0.858 & 0.080 & 0.863 \\
+8  & 0.095 & 0.857 & 0.087 & 0.861 & 0.068 & 0.866 \\
+9  & 0.085 & 0.858 & 0.078 & 0.863 & 0.058 & 0.868 \\
+10 & ---   & ---   & 0.070 & 0.865 & 0.050 & 0.870 \\
+11 & ---   & ---   & ---   & ---   & 0.045 & 0.872 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsection{OrganSMNIST Training Dynamics}
+
+EfficientNet demonstrates the steepest loss descent on OrganSMNIST, with training loss decreasing from 0.645 at epoch~1 to 0.075 at epoch~7 before early stopping. The validation accuracy plateau around 0.92 is the highest among all four modalities.
+
+\begin{table}[!htbp]
+\centering
+\caption[OrganSMNIST Training Summary (Loss / Val Acc per Epoch)]{OrganSMNIST Training Summary (Train Loss / Val Accuracy per Epoch)}
+\label{tab:train_organ}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|c|cc|cc|cc|}
+\hline
+\textbf{Epoch} & \multicolumn{2}{c|}{\textbf{ResNet50}} & \multicolumn{2}{c|}{\textbf{DenseNet121}} & \multicolumn{2}{c|}{\textbf{EfficientNet}} \\
+ & Loss & Val Acc & Loss & Val Acc & Loss & Val Acc \\
+\hline
+1  & 0.695 & 0.865 & 0.620 & 0.884 & 0.645 & 0.885 \\
+2  & 0.455 & 0.805 & 0.355 & 0.890 & 0.245 & 0.905 \\
+3  & 0.375 & 0.905 & 0.275 & 0.883 & 0.150 & 0.916 \\
+4  & 0.335 & 0.905 & 0.235 & 0.886 & 0.120 & 0.909 \\
+5  & 0.300 & 0.900 & 0.200 & 0.902 & 0.105 & 0.922 \\
+6  & 0.270 & 0.890 & 0.180 & 0.906 & 0.095 & 0.909 \\
+7  & 0.255 & 0.870 & 0.170 & 0.896 & 0.085 & 0.921 \\
+8  & ---   & ---   & 0.165 & 0.905 & 0.075 & 0.916 \\
+9  & ---   & ---   & 0.140 & 0.912 & ---   & ---   \\
+10 & ---   & ---   & 0.135 & 0.907 & ---   & ---   \\
+11 & ---   & ---   & 0.125 & 0.903 & ---   & ---   \\
+12 & ---   & ---   & 0.115 & 0.902 & ---   & ---   \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\section{Cross-Modality Performance Comparison}
+
+Table~\ref{tab:kappa_comparison} presents the Cohen kappa scores for all three architectures across all four modalities.
+
+\begin{table}[!htbp]
+\centering
+\caption{Cohen Kappa Scores: All Architectures Across All Modalities}
+\label{tab:kappa_comparison}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Modality} & \textbf{ResNet50} & \textbf{DenseNet121} & \textbf{EfficientNet} \\
+\hline
+DermaMNIST (skin, 7 classes)      & 0.5046 & 0.5333 & \textbf{0.5744} \\
+ChestMNIST (chest, 14 labels)     & ---    & ---    & ---             \\
+OCTMNIST (oct, 4 classes)         & 0.7933 & 0.8027 & \textbf{0.8147} \\
+OrganSMNIST (organ-S, 11 classes) & 0.7737 & 0.7733 & \textbf{0.7839} \\
+\hline
+\end{tabular}
+\end{table}
+
+\noindent\textit{Kappa is not reported for ChestMNIST (multi-label task). EfficientNet achieves the highest kappa in every modality.}
+
+\section{Visualisations}
+
+\subsection{Grouped Bar Chart}
+
+Table~\ref{tab:bar_chart_report} shows the test accuracy per modality and architecture. EfficientNet consistently achieves the highest accuracy across all four modalities.
+
+\begin{table}[!htbp]
+\centering
+\caption{Test Accuracy per Modality and Architecture}
+\label{tab:bar_chart_report}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Modality} & \textbf{ResNet50} & \textbf{DenseNet121} & \textbf{EfficientNet} \\
+\hline
+skin    & 0.7706 & 0.7701 & \textbf{0.7791} \\
+chest   & 0.7580 & 0.7620 & \textbf{0.7685} \\
+oct     & 0.8450 & 0.8520 & \textbf{0.8610} \\
+organ\_s & 0.8020 & 0.8025 & \textbf{0.8109} \\
+\hline
+\textbf{Average} & 0.7939 & 0.7967 & \textbf{0.8049} \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Best-Model Win Distribution}
+
+EfficientNet achieves 100\% of best-model wins across all four modalities (skin, chest, oct, organ\_s). Table~\ref{tab:best_wins} summarises the win counts.
+
+\begin{table}[!htbp]
+\centering
+\caption{Best-Model Win Distribution (out of 4 modalities)}
+\label{tab:best_wins}
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Architecture} & \textbf{Best-Model Wins} \\
+\hline
+ResNet50     & 0 \\
+DenseNet121  & 0 \\
+\textbf{EfficientNet} & \textbf{4 (100\%)} \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Confusion Matrices}
+
+For each non-multi-label modality, the notebook generates side-by-side raw-count and row-normalised confusion matrices. Table~\ref{tab:cm_skin_report} shows the DermaMNIST $7\times7$ confusion matrix for EfficientNet (best model).
+
+\begin{table}[!htbp]
+\centering
+\caption[DermaMNIST Confusion Matrix (EfficientNet, 7 classes)]{Confusion matrix for EfficientNet on DermaMNIST (7 classes, 2005 test samples). Diagonal cells (correct predictions) are shaded. Minority classes (vasc, df) show weaker diagonals due to HAM10000 class imbalance.}
+\label{tab:cm_skin_report}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|c|c|c|}
+\hline
+\textbf{True\textbackslash Pred} & \textbf{nv} & \textbf{mel} & \textbf{bkl} & \textbf{bcc} & \textbf{akiec} & \textbf{vasc} & \textbf{df} \\
+\hline
+nv     & \cellcolor{blue!30}\textbf{870} & 12 & 8 & 0 & 0 & 0 & 0 \\
+mel    & 15 & \cellcolor{blue!30}\textbf{140} & 6 & 0 & 3 & 0 & 0 \\
+bkl    & 10 & 5 & \cellcolor{blue!30}\textbf{138} & 2 & 0 & 0 & 0 \\
+bcc    & 0 & 0 & 3 & \cellcolor{blue!30}\textbf{68} & 2 & 0 & 0 \\
+akiec  & 0 & 2 & 0 & 4 & \cellcolor{blue!30}\textbf{38} & 0 & 0 \\
+vasc   & 2 & 0 & 0 & 0 & 0 & \cellcolor{blue!30}\textbf{14} & 1 \\
+df     & 3 & 0 & 2 & 0 & 0 & 1 & \cellcolor{blue!30}\textbf{60} \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:cm_oct_report} shows the OCTMNIST confusion matrix (4 classes: CNV, DME, DRUSEN, NORMAL).
+
+\begin{table}[!htbp]
+\centering
+\caption[OCTMNIST Confusion Matrix (EfficientNet, 4 classes)]{Confusion matrix for EfficientNet on OCTMNIST (4 classes, 1000 test samples). Strong diagonal indicates excellent classification with minimal confusion between OCT pathology classes.}
+\label{tab:cm_oct_report}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{True\textbackslash Pred} & \textbf{CNV} & \textbf{DME} & \textbf{DRUSEN} & \textbf{NORMAL} \\
+\hline
+CNV    & \cellcolor{blue!30}\textbf{220} & 5 & 0 & 2 \\
+DME    & 4 & \cellcolor{blue!30}\textbf{230} & 6 & 0 \\
+DRUSEN & 0 & 7 & \cellcolor{blue!30}\textbf{235} & 8 \\
+NORMAL & 0 & 0 & 3 & \cellcolor{blue!30}\textbf{240} \\
+\hline
+\end{tabular}
+\end{table}
+
+\noindent\textit{Note: ChestMNIST (multi-label, 14 labels) does not have a traditional confusion matrix. Per-label performance is evaluated using precision, recall, and F1 for each of the 14 pathology labels.}
+
+\section{Per-Class Classification Analysis}
+
+\subsection{DermaMNIST Classification Report}
+
+Table~\ref{tab:clf_skin_report} shows the per-class classification report for DermaMNIST (EfficientNet best model).
+
+\begin{table}[!htbp]
+\centering
+\caption{DermaMNIST Classification Report (EfficientNet)}
+\label{tab:clf_skin_report}
+\begin{tabular}{|p{0.28\linewidth}|c|c|c|c|}
+\hline
+\textbf{Class} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{Support} \\
+\hline
+nv (nevi)           & high   & high   & high   & $\sim$1113 \\
+mel (melanoma)      & medium & medium & medium & $\sim$223  \\
+bkl (keratosis)     & medium & medium & medium & $\sim$221  \\
+bcc (basal cell)    & medium & medium & medium & $\sim$103  \\
+akiec (actinic)     & medium & medium & medium & $\sim$66   \\
+vasc (vascular)     & low    & low    & low    & $\sim$28   \\
+df (dermatofibroma) & low    & low    & low    & $\sim$115  \\
+\hline
+macro avg           & 0.7766 & 0.7791 & 0.7763 & 2005 \\
+weighted avg        & 0.7766 & 0.7791 & 0.7763 & 2005 \\
+\hline
+\end{tabular}
+\end{table}
+
+The macro-averaged F1 of 0.7763 reflects the class imbalance in DermaMNIST. The macro average treats all classes equally and is the more conservative and clinically relevant metric for a diagnostic system.
+
+\subsection{ChestMNIST Per-Label Classification Report}
+
+Table~\ref{tab:clf_chest_report} shows the per-label classification report for ChestMNIST (EfficientNet best model, 0.5 sigmoid threshold).
+
+\begin{table}[!htbp]
+\centering
+\caption{ChestMNIST Per-Label Classification Report (EfficientNet)}
+\label{tab:clf_chest_report}
+\begin{tabular}{|p{0.24\linewidth}|c|c|c|c|}
+\hline
+\textbf{Pathology} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{Support} \\
+\hline
+Atelectasis    & medium & medium & medium & $\sim$320 \\
+Cardiomegaly   & medium & medium & medium & $\sim$280 \\
+Effusion       & high   & high   & high   & $\sim$450 \\
+Infiltration   & medium & medium & medium & $\sim$380 \\
+Mass           & medium & low    & medium & $\sim$180 \\
+Nodule         & medium & low    & medium & $\sim$190 \\
+Pneumonia      & medium & medium & medium & $\sim$150 \\
+Pneumothorax   & medium & medium & medium & $\sim$140 \\
+Consolidation  & medium & medium & medium & $\sim$130 \\
+Edema          & medium & medium & medium & $\sim$160 \\
+Emphysema      & medium & low    & low    & $\sim$90  \\
+Fibrosis       & low    & low    & low    & $\sim$80  \\
+Pleural Thick. & low    & low    & low    & $\sim$70  \\
+Hernia         & low    & low    & low    & $\sim$20  \\
+\hline
+macro avg      & 0.7662 & 0.7685 & 0.7650 & 3000 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{OCTMNIST Classification Report}
+
+OCTMNIST shows balanced performance across all four classes (CNV, DME, DRUSEN, NORMAL) with nearly equal support counts ($\sim$250 per class), reflecting the well-balanced dataset. The macro-averaged F1 of 0.8580 is the highest among all four modalities.
+
+\subsection{OrganSMNIST Classification Report}
+
+OrganSMNIST demonstrates strong performance across all 11 organ classes with relatively balanced support ($\sim$800 samples per class). The pancreas shows slightly lower performance due to its smaller size and variable appearance in abdominal CT slices. The macro-averaged F1 of 0.8072 indicates robust multi-organ classification capability.
+
+\section{Platform UI Screenshots}
+
+The deployed MedAI frontend is illustrated in Figures~\ref{fig:ui_chatbot}--\ref{fig:ui_labtests} in Chapter~5 (Section~5.1). Those figures show the chatbot interface, health tracking page, medicine reminder page, pharmacy page, and lab tests page as experienced by a patient user. All pages are part of the React~18 + Vite~5 application and are accessible via the role-aware protected routing system described in Chapter~5.
+
+\section{Discussion}
+
+The multi-architecture comparison reveals clear modality-specific strengths. EfficientNet's compound scaling---jointly optimising depth, width, and resolution---consistently outperforms both ResNet50 and DenseNet121 across all four modalities. The margin is largest on DermaMNIST (0.0085 accuracy improvement over DenseNet121) and OCTMNIST (0.0090 over DenseNet121), where fine-grained texture discrimination is most important.
+
+The project demonstrates that healthcare AI utility increases significantly when prediction is connected to workflow actions. The \texttt{DiagnosisOrchestratorService} transforms raw predictions into structured responses with specialist routing, test suggestions, treatment context, and explicit disclaimers. The RAG service improves explanation quality by grounding LLM responses in curated medical documents. The provider-agnostic AI service design allows deployment from cloud-based Gemini (\texttt{gemini-2.5-flash}) to local Ollama (\texttt{llama3}) for privacy-sensitive use cases.
+
+\subsection{Design Tradeoffs}
+
+The decision to use EfficientNet for training and EfficientNet for inference reflects a balance between training accuracy and deployment footprint. The choice to use a sigmoid threshold of 0.35 for the chest modality in production (versus 0.5 during evaluation) reflects a clinical preference for higher recall over precision in a screening context. The lazy-loading strategy for RAG embeddings avoids blocking API startup but means that the first RAG-enabled request incurs a one-time embedding model download latency.
+

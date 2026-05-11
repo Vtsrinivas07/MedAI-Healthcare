@@ -7,29 +7,6 @@ import {
 import { Link } from 'react-router-dom';
 import ChatLayout from '../components/ChatLayout';
 
-function PrescriptionTestsBanner() {
-  const [ap, setAp] = useState(null);
-  useEffect(() => {
-    try { setAp(JSON.parse(localStorage.getItem('activePrescription') || 'null')); } catch {}
-  }, []);
-  if (!ap || !ap.lab_tests?.length) return null;
-  return (
-    <div className="mb-6 p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 to-yellow-500/10 border border-orange-500/20 flex flex-wrap items-start gap-3">
-      <Sparkles className="w-5 h-5 text-orange-400 flex-shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold dark:text-white text-gray-900">Prescribed Lab Tests</p>
-        <div className="flex flex-wrap gap-2 mt-2">
-          {ap.lab_tests.map((t, i) => (
-            <span key={i} className="px-3 py-1 bg-orange-500/10 border border-orange-500/20 text-orange-300 rounded-lg text-xs font-medium">{t}</span>
-          ))}
-        </div>
-        <p className="text-xs text-gray-500 mt-1">From: {ap.diagnosis} · Dr. {ap.doctor_name || 'your doctor'}</p>
-      </div>
-      <Link to="/prescriptions" className="text-xs text-blue-400 hover:underline flex-shrink-0">View Prescription</Link>
-    </div>
-  );
-}
-
 // Test Categories
 const TEST_CATEGORIES = [
   { id: 'packages', name: 'Full Body Packages', icon: Package, color: 'blue' },
@@ -280,7 +257,6 @@ export default function LabTests() {
     <ChatLayout>
       <div className="flex-1 overflow-y-auto bg-background-dark">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <PrescriptionTestsBanner />
           {/* Header */}
           <div className="flex items-center justify-between mb-8">
             <div>

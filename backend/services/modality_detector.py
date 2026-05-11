@@ -1,13 +1,14 @@
 """
 Automatic Modality Detection Service
-Detects the appropriate medical image modality (skin, chest, eye, brain) 
-based on image characteristics or symptom text
+Analyzes medical images to determine the correct modality (skin, chest, eye, brain)
 """
 
+import torch
+import torch.nn.functional as F
+from PIL import Image
 import io
 import numpy as np
-from PIL import Image
-from typing import Optional, Dict, Tuple
+from typing import Dict, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
@@ -15,435 +16,378 @@ logger = logging.getLogger(__name__)
 
 class ModalityDetector:
     """
-    Automatically detect medical image modality
+    Detects medical image modality using image characteristics
     
-    Detection methods:
-    1. Image-based: Analyze image characteristics (color, size, patterns)
-    2. Symptom-based: Keyword matching from symptom text
-    3. Hybrid: Combine both approaches
+    Detection strategies:
+    1. Image characteristics (color, texture, patterns)
+    2. Aspect ratio and dimensions
+    3. Color distribution analysis
+    4. Edge and texture patterns
     """
     
     def __init__(self):
-        # Symptom keywords for each modality
-        self.symptom_keywords = {
-            "skin": [
-                "rash", "lesion", "mole", "spot", "itch", "skin", "derma", 
-                "melanoma", "acne", "eczema", "psoriasis", "burn", "wound",
-                "pigmentation", "discoloration", "bump", "growth", "wart"
-            ],
-            "chest": [
-                "cough", "breathing", "chest", "lung", "pneumonia", "covid",
-                "tuberculosis", "bronchitis", "asthma", "shortness of breath",
-                "wheezing", "respiratory", "x-ray", "thorax", "pulmonary"
-            ],
-            "eye": [
-                "vision", "eye", "retina", "blind", "sight", "oct", "ophthalmology",
-                "cataract", "glaucoma", "macular", "diabetic retinopathy",
-                "blurry", "floaters", "visual", "optic"
-            ],
-            "brain": [
-                "brain", "head", "neurological", "ct", "mri", "scan",
-                "headache", "migraine", "stroke", "tumor", "seizure",
-                "organ", "abdominal", "liver", "kidney", "spleen"
-            ]
-        }
-        
-        # Image characteristics for each modality
-        self.image_characteristics = {
-            "skin": {
-                "typical_size": (224, 224),
-                "color_mode": "RGB",
-                "has_color": True,
-                "typical_aspect_ratio": (0.8, 1.2),
-                "description": "Close-up photos of skin lesions, typically colorful"
+        self.modality_features = {
+            'skin': {
+                'color_range': 'warm',  # Skin tones
+                'texture': 'varied',
+                'typical_size': (224, 224),
+                'color_channels': 3,
+                'keywords': ['derma', 'skin', 'lesion', 'mole']
             },
-            "chest": {
-                "typical_size": (224, 224),
-                "color_mode": "L",  # Grayscale
-                "has_color": False,
-                "typical_aspect_ratio": (0.7, 1.3),
-                "description": "X-ray images, typically grayscale with rib structures"
+            'chest': {
+                'color_range': 'grayscale',  # X-rays are typically grayscale
+                'texture': 'structured',
+                'typical_size': (224, 224),
+                'color_channels': 1,  # Often grayscale
+                'keywords': ['chest', 'xray', 'lung', 'thorax']
             },
-            "eye": {
-                "typical_size": (224, 224),
-                "color_mode": "L",  # Grayscale
-                "has_color": False,
-                "typical_aspect_ratio": (0.9, 1.1),
-                "description": "OCT scans, grayscale with layered retinal structures"
+            'eye': {
+                'color_range': 'mixed',  # OCT scans
+                'texture': 'layered',
+                'typical_size': (224, 224),
+                'color_channels': 3,
+                'keywords': ['oct', 'retina', 'eye', 'fundus']
             },
-            "brain": {
-                "typical_size": (224, 224),
-                "color_mode": "L",  # Grayscale
-                "has_color": False,
-                "typical_aspect_ratio": (0.8, 1.2),
-                "description": "CT scans of organs, grayscale cross-sections"
+            'brain': {
+                'color_range': 'grayscale',  # MRI/CT scans
+                'texture': 'smooth',
+                'typical_size': (224, 224),
+                'color_channels': 1,
+                'keywords': ['brain', 'mri', 'ct', 'head']
             }
         }
     
-    def detect_from_image(self, image_bytes: bytes) -> Tuple[str, float, Dict]:
+    def detect_modality(self, image_bytes: bytes, filename: str = None) -> Dict:
         """
-        Detect modality from image characteristics
+        Detect modality from image
         
         Args:
             image_bytes: Raw image bytes
+            filename: Optional filename for hint extraction
             
         Returns:
-            Tuple of (modality, confidence, analysis_details)
+            Dictionary with detected modality and confidence
         """
         try:
+            # Load image
             image = Image.open(io.BytesIO(image_bytes))
             
-            # Analyze image characteristics
-            analysis = self._analyze_image(image)
+            # Convert to RGB if needed
+            if image.mode != 'RGB':
+                image = image.convert('RGB')
             
-            # Score each modality
+            # Analyze image characteristics
             scores = {}
-            for modality in ["skin", "chest", "eye", "brain"]:
-                scores[modality] = self._score_modality(analysis, modality)
+            
+            # 1. Filename hint (if available)
+            filename_score = self._analyze_filename(filename) if filename else {}
+            
+            # 2. Color analysis
+            color_score = self._analyze_colors(image)
+            
+            # 3. Texture analysis
+            texture_score = self._analyze_texture(image)
+            
+            # 4. Grayscale detection
+            grayscale_score = self._analyze_grayscale(image)
+            
+            # Combine scores
+            for modality in ['skin', 'chest', 'eye', 'brain']:
+                score = 0.0
+                
+                # Filename hint (30% weight)
+                if filename_score.get(modality, 0) > 0:
+                    score += filename_score[modality] * 0.3
+                
+                # Color analysis (30% weight)
+                score += color_score.get(modality, 0) * 0.3
+                
+                # Texture analysis (20% weight)
+                score += texture_score.get(modality, 0) * 0.2
+                
+                # Grayscale analysis (20% weight)
+                score += grayscale_score.get(modality, 0) * 0.2
+                
+                scores[modality] = score
             
             # Get best match
             best_modality = max(scores, key=scores.get)
             confidence = scores[best_modality]
             
-            # Force output with print for debugging
-            print(f"\n🔍 MODALITY DETECTION:")
-            print(f"   Best: {best_modality} (confidence: {confidence:.2f})")
-            print(f"   Scores: skin={scores['skin']:.2f}, chest={scores['chest']:.2f}, eye={scores['eye']:.2f}, brain={scores['brain']:.2f}")
-            print(f"   Image: grayscale={analysis['is_grayscale']}, brightness={analysis['brightness']:.1f}, contrast={analysis['contrast']:.1f}")
-            print(f"   Features: edge_density={analysis.get('edge_density', 0):.1f}, entropy={analysis.get('entropy', 0):.2f}, hist_peaks={analysis.get('hist_peaks', 0)}\n")
+            # If confidence is too low, default to skin
+            if confidence < 0.3:
+                logger.warning(f"Low confidence ({confidence:.2f}) in modality detection, defaulting to skin")
+                best_modality = 'skin'
+                confidence = 0.5
             
-            logger.info(f"🔍 Image modality detection: {best_modality} (confidence: {confidence:.2f})")
-            logger.info(f"   All scores: skin={scores['skin']:.2f}, chest={scores['chest']:.2f}, eye={scores['eye']:.2f}, brain={scores['brain']:.2f}")
-            logger.info(f"   Image: grayscale={analysis['is_grayscale']}, brightness={analysis['brightness']:.1f}, contrast={analysis['contrast']:.1f}")
-            logger.info(f"   Features: edge_density={analysis.get('edge_density', 0):.1f}, entropy={analysis.get('entropy', 0):.2f}, hist_peaks={analysis.get('hist_peaks', 0)}")
-            
-            return best_modality, confidence, {
-                "scores": scores,
-                "analysis": analysis,
-                "method": "image_analysis"
+            result = {
+                'modality': best_modality,
+                'confidence': confidence,
+                'all_scores': scores,
+                'detection_method': 'automatic'
             }
             
+            logger.info(f"🔍 Detected modality: {best_modality} (confidence: {confidence:.2%})")
+            
+            return result
+            
         except Exception as e:
-            logger.error(f"Error detecting modality from image: {e}")
-            import traceback
-            print(f"\n❌ MODALITY DETECTION ERROR: {e}")
-            print(traceback.format_exc())
-            logger.error(traceback.format_exc())
-            # Default to skin if detection fails
-            return "skin", 0.5, {"error": str(e), "method": "fallback"}
+            logger.error(f"Error detecting modality: {e}")
+            # Default to skin on error
+            return {
+                'modality': 'skin',
+                'confidence': 0.5,
+                'all_scores': {},
+                'detection_method': 'fallback',
+                'error': str(e)
+            }
     
-    def detect_from_symptoms(self, symptoms: str) -> Tuple[str, float, Dict]:
-        """
-        Detect modality from symptom text
+    def _analyze_filename(self, filename: str) -> Dict[str, float]:
+        """Analyze filename for modality hints"""
+        if not filename:
+            return {}
         
-        Args:
-            symptoms: Symptom description text
-            
-        Returns:
-            Tuple of (modality, confidence, analysis_details)
-        """
-        if not symptoms:
-            return "skin", 0.5, {"method": "default"}
+        filename_lower = filename.lower()
+        scores = {}
         
-        symptoms_lower = symptoms.lower()
+        for modality, features in self.modality_features.items():
+            score = 0.0
+            for keyword in features['keywords']:
+                if keyword in filename_lower:
+                    score = 1.0
+                    break
+            scores[modality] = score
         
-        # Count keyword matches for each modality
-        matches = {}
-        for modality, keywords in self.symptom_keywords.items():
-            count = sum(1 for keyword in keywords if keyword in symptoms_lower)
-            matches[modality] = count
-        
-        # Calculate confidence based on matches
-        total_matches = sum(matches.values())
-        if total_matches == 0:
-            # No clear match, default to skin
-            return "skin", 0.5, {"matches": matches, "method": "symptom_keywords"}
-        
-        best_modality = max(matches, key=matches.get)
-        confidence = min(matches[best_modality] / max(total_matches, 1), 1.0)
-        
-        # Boost confidence if there are multiple matches for the same modality
-        if matches[best_modality] >= 2:
-            confidence = min(confidence + 0.2, 1.0)
-        
-        logger.info(f"Symptom modality detection: {best_modality} (confidence: {confidence:.2f})")
-        
-        return best_modality, confidence, {
-            "matches": matches,
-            "method": "symptom_keywords"
-        }
+        return scores
     
-    def detect_hybrid(
-        self, 
-        image_bytes: Optional[bytes] = None,
-        symptoms: Optional[str] = None
-    ) -> Tuple[str, float, Dict]:
+    def _analyze_colors(self, image: Image.Image) -> Dict[str, float]:
         """
-        Detect modality using both image and symptoms
+        Analyze color distribution to determine modality
         
-        Args:
-            image_bytes: Raw image bytes (optional)
-            symptoms: Symptom description (optional)
-            
-        Returns:
-            Tuple of (modality, confidence, analysis_details)
+        Skin: Warm tones (red, orange, brown)
+        Chest: Grayscale X-rays, typically darker with lung structures
+        Brain: Grayscale CT/MRI, includes bone images (very bright/white)
+        Eye: Mixed colors with specific patterns, often darker with reddish tones
         """
-        image_result = None
-        symptom_result = None
+        # Resize for faster processing
+        img_small = image.resize((64, 64))
+        img_array = np.array(img_small)
         
-        # Get predictions from both sources
-        if image_bytes:
-            image_modality, image_conf, image_details = self.detect_from_image(image_bytes)
-            image_result = (image_modality, image_conf, image_details)
+        # Calculate color statistics
+        r_mean = img_array[:, :, 0].mean()
+        g_mean = img_array[:, :, 1].mean()
+        b_mean = img_array[:, :, 2].mean()
         
-        if symptoms:
-            symptom_modality, symptom_conf, symptom_details = self.detect_from_symptoms(symptoms)
-            symptom_result = (symptom_modality, symptom_conf, symptom_details)
+        # Calculate color variance
+        r_std = img_array[:, :, 0].std()
+        g_std = img_array[:, :, 1].std()
+        b_std = img_array[:, :, 2].std()
         
-        # Combine results
-        if image_result and symptom_result:
-            # Both available - use weighted combination
-            img_mod, img_conf, img_det = image_result
-            sym_mod, sym_conf, sym_det = symptom_result
-            
-            # If both agree, high confidence
-            if img_mod == sym_mod:
-                combined_conf = min((img_conf + sym_conf) / 2 + 0.2, 1.0)
-                return img_mod, combined_conf, {
-                    "image": img_det,
-                    "symptom": sym_det,
-                    "agreement": "high",
-                    "method": "hybrid_agreement"
-                }
-            
-            # If they disagree, use higher confidence
-            if img_conf > sym_conf:
-                return img_mod, img_conf * 0.9, {
-                    "image": img_det,
-                    "symptom": sym_det,
-                    "agreement": "low",
-                    "primary": "image",
-                    "method": "hybrid_image_priority"
-                }
-            else:
-                return sym_mod, sym_conf * 0.9, {
-                    "image": img_det,
-                    "symptom": sym_det,
-                    "agreement": "low",
-                    "primary": "symptom",
-                    "method": "hybrid_symptom_priority"
-                }
+        # Calculate overall brightness
+        brightness = (r_mean + g_mean + b_mean) / 3
         
-        elif image_result:
-            return image_result
-        elif symptom_result:
-            return symptom_result
-        else:
-            # No input, default to skin
-            return "skin", 0.5, {"method": "default"}
+        # Check for very bright/white background (common in bone/organ images)
+        very_bright = brightness > 200
+        
+        scores = {}
+        
+        # Skin detection: warm tones, R > G > B typically, medium-high brightness
+        skin_score = 0.0
+        if r_mean > g_mean and r_mean > b_mean:
+            skin_score += 0.4
+        if 100 < r_mean < 220 and 70 < g_mean < 180:  # Typical skin tone range
+            skin_score += 0.3
+        if r_std > 20:  # Varied texture
+            skin_score += 0.2
+        if 120 < brightness < 180:  # Skin images are usually medium-bright
+            skin_score += 0.1
+        # Penalize if too bright (likely bone/organ image)
+        if very_bright:
+            skin_score *= 0.3
+        scores['skin'] = min(skin_score, 1.0)
+        
+        # Calculate grayscale similarity
+        color_diff = max(abs(r_mean - g_mean), abs(g_mean - b_mean), abs(r_mean - b_mean))
+        is_grayscale = color_diff < 20
+        
+        # Chest detection: grayscale X-rays, medium darkness (50-150 brightness)
+        chest_score = 0.0
+        if is_grayscale:
+            chest_score += 0.5
+        if 50 < brightness < 150:  # Typical X-ray brightness range
+            chest_score += 0.3
+        if r_std > 15 and r_std < 50:  # Moderate variance (lung structures)
+            chest_score += 0.2
+        # Penalize if too bright (likely bone/organ, not chest X-ray)
+        if very_bright:
+            chest_score *= 0.2
+        scores['chest'] = min(chest_score, 1.0)
+        
+        # Brain/Organ detection: grayscale CT/MRI, can be very bright (bones) or medium (organs)
+        brain_score = 0.0
+        if is_grayscale:
+            brain_score += 0.5
+        # Brain/organ images can be very bright (bones) or medium (soft tissue)
+        if brightness > 150 or (50 < brightness < 120):
+            brain_score += 0.3
+        # Bone images are often very bright with low variance
+        if very_bright and r_std < 40:
+            brain_score += 0.2  # Strong indicator of bone image
+        scores['brain'] = min(brain_score, 1.0)
+        
+        # Eye detection: mixed colors, often darker, may have reddish tones from blood vessels
+        eye_score = 0.0
+        if brightness < 100:  # OCT scans are typically darker
+            eye_score += 0.4
+        if r_std > 25 and g_std > 25:  # High variance in multiple channels
+            eye_score += 0.3
+        if not (r_mean > g_mean and r_mean > b_mean and brightness > 120):  # Not bright skin-like
+            eye_score += 0.2
+        # OCT often has layered appearance with color variation
+        if color_diff > 15 and brightness < 120:  # Has color but not bright
+            eye_score += 0.1
+        # Penalize if too bright (not typical for OCT)
+        if very_bright:
+            eye_score *= 0.2
+        scores['eye'] = min(eye_score, 1.0)
+        
+        return scores
     
-    def _analyze_image(self, image: Image.Image) -> Dict:
-        """Analyze image characteristics"""
-        # Convert to numpy array
-        img_array = np.array(image)
+    def _analyze_texture(self, image: Image.Image) -> Dict[str, float]:
+        """Analyze texture patterns"""
+        # Resize for processing
+        img_small = image.resize((64, 64))
+        img_gray = img_small.convert('L')
+        img_array = np.array(img_gray)
         
-        # Basic characteristics
-        width, height = image.size
-        aspect_ratio = width / height if height > 0 else 1.0
+        # Calculate texture variance
+        texture_variance = img_array.std()
         
-        # Color analysis
-        is_grayscale = len(img_array.shape) == 2 or (
-            len(img_array.shape) == 3 and img_array.shape[2] == 1
-        )
+        # Calculate edge density (simple Sobel-like)
+        edges_h = np.abs(np.diff(img_array, axis=0)).sum()
+        edges_v = np.abs(np.diff(img_array, axis=1)).sum()
+        edge_density = (edges_h + edges_v) / (64 * 64)
         
-        if not is_grayscale and len(img_array.shape) == 3:
-            # Check if image is effectively grayscale (all channels similar)
-            # More lenient check - real color images have significant channel differences
-            if img_array.shape[2] >= 3:
-                r, g, b = img_array[:,:,0], img_array[:,:,1], img_array[:,:,2]
-                
-                # Calculate color variance across the image
-                r_mean, g_mean, b_mean = np.mean(r), np.mean(g), np.mean(b)
-                color_variance = np.std([r_mean, g_mean, b_mean])
-                
-                # Also check pixel-level color differences
-                pixel_color_diff = np.mean(np.abs(r.astype(float) - g.astype(float))) + \
-                                  np.mean(np.abs(g.astype(float) - b.astype(float))) + \
-                                  np.mean(np.abs(r.astype(float) - b.astype(float)))
-                
-                # If color variance is very low AND pixel differences are small, it's grayscale
-                # Increased thresholds to be more lenient - real color images have much higher variance
-                is_effectively_grayscale = (color_variance < 3) and (pixel_color_diff < 10)
-                
-                # Log color analysis for debugging
-                logger.debug(f"Color analysis: variance={color_variance:.2f}, pixel_diff={pixel_color_diff:.2f}, is_gray={is_effectively_grayscale}")
-            else:
-                is_effectively_grayscale = True
-        else:
-            is_effectively_grayscale = True
+        # Calculate horizontal pattern strength (for OCT layering)
+        horizontal_variance = np.var(img_array.mean(axis=1))
         
-        # Brightness analysis
-        if is_grayscale or is_effectively_grayscale:
-            if len(img_array.shape) == 3:
-                gray_channel = img_array[:,:,0]
-            else:
-                gray_channel = img_array
-        else:
-            # For color images, convert to grayscale for analysis
-            gray_channel = np.mean(img_array, axis=2) if len(img_array.shape) == 3 else img_array
+        # Check for smooth/uniform regions (common in bone/organ images)
+        brightness = img_array.mean()
+        is_very_bright = brightness > 200
         
-        brightness = np.mean(gray_channel)
-        contrast = np.std(gray_channel)
+        scores = {}
         
-        # Additional features for better discrimination
-        # Edge density - chest X-rays have more edges (ribs, lung boundaries)
-        from scipy import ndimage
-        edges = ndimage.sobel(gray_channel.astype(float))
-        edge_density = np.mean(np.abs(edges))
+        # Skin: high texture variance, irregular patterns
+        scores['skin'] = min(texture_variance / 50.0, 1.0)
         
-        # Histogram analysis - distribution of pixel intensities
-        hist, _ = np.histogram(gray_channel.flatten(), bins=50, range=(0, 256))
-        hist_normalized = hist / np.sum(hist)
+        # Chest: moderate edges (ribs, lung structure), vertical and horizontal
+        # Chest X-rays have structured patterns but not too smooth
+        chest_score = 0.0
+        if 20 < edge_density < 60:
+            chest_score += 0.5
+        if 30 < texture_variance < 60:  # Moderate variance
+            chest_score += 0.3
+        # Penalize if too smooth (likely bone/organ)
+        if is_very_bright and texture_variance < 25:
+            chest_score *= 0.3
+        scores['chest'] = min(chest_score, 1.0)
         
-        # Entropy - measure of randomness/complexity
-        hist_nonzero = hist_normalized[hist_normalized > 0]
-        entropy = -np.sum(hist_nonzero * np.log2(hist_nonzero))
+        # Eye: layered patterns (OCT has strong horizontal layering)
+        eye_score = 0.0
+        if horizontal_variance > 100:  # Strong horizontal layering
+            eye_score += 0.5
+        if edge_density > 30:  # Moderate to high edges
+            eye_score += 0.3
+        if texture_variance > 25:  # Some texture variation
+            eye_score += 0.2
+        scores['eye'] = min(eye_score, 1.0)
         
-        # Peak detection - chest X-rays often have bimodal distribution (dark lungs, bright bones)
-        # Eye scans have more uniform distribution
-        hist_peaks = np.sum(hist_normalized > 0.05)  # Count significant peaks
+        # Brain/Organ: can be smooth (bones) or structured (organs)
+        # Bone images are very smooth with low variance
+        brain_score = 0.0
+        if is_very_bright and texture_variance < 30:
+            brain_score += 0.6  # Strong indicator of bone
+        if edge_density < 40:
+            brain_score += 0.3
+        if horizontal_variance < 100:  # Less layered than OCT
+            brain_score += 0.1
+        scores['brain'] = min(brain_score, 1.0)
         
-        return {
-            "width": width,
-            "height": height,
-            "aspect_ratio": aspect_ratio,
-            "is_grayscale": is_grayscale or is_effectively_grayscale,
-            "brightness": float(brightness),
-            "contrast": float(contrast),
-            "edge_density": float(edge_density),
-            "entropy": float(entropy),
-            "hist_peaks": int(hist_peaks),
-            "mode": image.mode
-        }
+        return scores
     
-    def _score_modality(self, analysis: Dict, modality: str) -> float:
-        """
-        Score how well the image matches a modality
+    def _analyze_grayscale(self, image: Image.Image) -> Dict[str, float]:
+        """Check if image is grayscale (common for X-rays, MRI, CT)"""
+        img_array = np.array(image.resize((64, 64)))
         
-        Returns score between 0 and 1
-        """
-        score = 0.0
-        characteristics = self.image_characteristics[modality]
+        # Check color channel similarity
+        r = img_array[:, :, 0]
+        g = img_array[:, :, 1]
+        b = img_array[:, :, 2]
         
-        # Color mode score (MOST IMPORTANT - 50% weight)
-        if modality == "skin":
-            # Skin images should be colorful RGB
-            if not analysis["is_grayscale"]:
-                score += 0.5  # Very strong indicator for skin
+        # Calculate average difference between channels
+        rg_diff = np.abs(r.astype(float) - g.astype(float)).mean()
+        gb_diff = np.abs(g.astype(float) - b.astype(float)).mean()
+        rb_diff = np.abs(r.astype(float) - b.astype(float)).mean()
+        
+        avg_diff = (rg_diff + gb_diff + rb_diff) / 3
+        
+        # Calculate brightness
+        brightness = r.mean()
+        
+        scores = {}
+        
+        # If nearly grayscale (avg diff < 10), likely chest or brain
+        if avg_diff < 10:
+            # Very bright grayscale = likely bone/organ (brain modality)
+            if brightness > 180:
+                scores['chest'] = 0.2
+                scores['brain'] = 0.9  # Strong indicator of bone/organ
+                scores['skin'] = 0.1
+                scores['eye'] = 0.2
+            # Medium brightness grayscale = likely chest X-ray or brain CT
+            elif 80 < brightness < 180:
+                scores['chest'] = 0.7
+                scores['brain'] = 0.6
+                scores['skin'] = 0.1
+                scores['eye'] = 0.3
+            # Dark grayscale = could be chest or brain
             else:
-                score += 0.0  # Grayscale images are NOT skin
+                scores['chest'] = 0.5
+                scores['brain'] = 0.6
+                scores['skin'] = 0.1
+                scores['eye'] = 0.4
         else:
-            # Chest, eye, brain should be grayscale
-            if analysis["is_grayscale"]:
-                score += 0.3  # Good indicator for medical scans
-            else:
-                score += 0.0  # Color images are not medical scans
+            # Color image, likely skin or eye
+            scores['chest'] = 0.2
+            scores['brain'] = 0.2
+            scores['skin'] = 0.7
+            scores['eye'] = 0.6
         
-        # Aspect ratio score (5% weight)
-        expected_ratio = characteristics["typical_aspect_ratio"]
-        actual_ratio = analysis["aspect_ratio"]
-        if expected_ratio[0] <= actual_ratio <= expected_ratio[1]:
-            score += 0.05
-        
-        # Brightness and contrast patterns (20% weight)
-        brightness = analysis["brightness"]
-        contrast = analysis["contrast"]
-        
-        if modality == "skin":
-            # Skin images: typically bright with high contrast and color variation
-            if 80 < brightness < 220:
-                score += 0.1
-            if contrast > 30:
-                score += 0.1
-        
-        elif modality == "chest":
-            # X-rays: wide brightness range, moderate-high contrast
-            if 60 < brightness < 180:
-                score += 0.10
-            if 30 < contrast < 80:
-                score += 0.10
-        
-        elif modality == "eye":
-            # OCT scans: moderate brightness, moderate contrast
-            if 50 < brightness < 150:
-                score += 0.08
-            if 20 < contrast < 60:
-                score += 0.07
-        
-        elif modality == "brain":
-            # CT scans: moderate brightness, moderate contrast
-            if 40 < brightness < 140:
-                score += 0.1
-            if 15 < contrast < 55:
-                score += 0.1
-        
-        # Advanced features (25% weight) - only for grayscale images
-        if analysis["is_grayscale"]:
-            edge_density = analysis.get("edge_density", 0)
-            entropy = analysis.get("entropy", 0)
-            hist_peaks = analysis.get("hist_peaks", 0)
-            
-            if modality == "chest":
-                # Chest X-rays: Variable edge density (5-20), high entropy (>4.5)
-                # Key: High entropy is the main discriminator
-                if entropy > 4.8:
-                    score += 0.15  # Strong indicator
-                elif entropy > 4.0:
-                    score += 0.08
-                
-                # Edge density - chest can vary widely
-                if 5 < edge_density < 25:
-                    score += 0.05
-                
-                # Brightness in chest range
-                if 80 < brightness < 160:
-                    score += 0.05
-            
-            elif modality == "eye":
-                # Eye OCT: Lower entropy (<5.0), smoother appearance
-                if entropy < 5.0:
-                    score += 0.10
-                elif entropy < 5.5:
-                    score += 0.05
-                
-                # Lower edge density
-                if edge_density < 15:
-                    score += 0.08
-                
-                # Moderate brightness
-                if 60 < brightness < 140:
-                    score += 0.07
-            
-            elif modality == "brain":
-                # Brain CT: Moderate entropy, moderate edge density
-                if 4.0 < entropy < 5.5:
-                    score += 0.10
-                
-                if 8 < edge_density < 20:
-                    score += 0.08
-                
-                if 50 < brightness < 130:
-                    score += 0.07
-        
-        return min(score, 1.0)
+        return scores
 
 
 # Singleton instance
-_modality_detector = None
+_detector_instance = None
 
 def get_modality_detector() -> ModalityDetector:
-    """Get or create singleton modality detector instance"""
-    global _modality_detector
-    if _modality_detector is None:
-        _modality_detector = ModalityDetector()
-    return _modality_detector
+    """Get singleton modality detector instance"""
+    global _detector_instance
+    if _detector_instance is None:
+        _detector_instance = ModalityDetector()
+    return _detector_instance
+
+
+def detect_modality(image_bytes: bytes, filename: str = None) -> str:
+    """
+    Convenience function to detect modality
+    
+    Args:
+        image_bytes: Raw image bytes
+        filename: Optional filename for hints
+        
+    Returns:
+        Detected modality string ('skin', 'chest', 'eye', 'brain')
+    """
+    detector = get_modality_detector()
+    result = detector.detect_modality(image_bytes, filename)
+    return result['modality']

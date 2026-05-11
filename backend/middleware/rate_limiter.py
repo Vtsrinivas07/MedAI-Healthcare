@@ -60,6 +60,5 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return response
         
         except Exception as e:
-            # If Redis is down, allow request but log error
-            print(f"Rate limiting error: {e}")
+            # If Redis is down, silently allow the request (Redis is optional)
             return await call_next(request)

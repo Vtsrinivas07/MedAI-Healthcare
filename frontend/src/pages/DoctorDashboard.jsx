@@ -35,7 +35,7 @@ export default function DoctorDashboard() {
     { title: 'Total Patients', value: stats?.total_patients ?? 0, icon: Users, color: 'text-blue-500', bg: 'bg-blue-500/10' },
     { title: 'Prescriptions', value: stats?.total_prescriptions ?? 0, icon: FileText, color: 'text-green-500', bg: 'bg-green-500/10' },
     { title: 'This Week', value: stats?.prescriptions_this_week ?? 0, icon: Calendar, color: 'text-purple-500', bg: 'bg-purple-500/10' },
-    { title: 'Consultations', value: stats?.total_consultations ?? 8, icon: Stethoscope, color: 'text-orange-500', bg: 'bg-orange-500/10' },
+    { title: 'Consultations', value: stats?.total_consultations ?? 0, icon: Stethoscope, color: 'text-orange-500', bg: 'bg-orange-500/10' },
   ];
 
   const quickActions = [

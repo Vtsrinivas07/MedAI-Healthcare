@@ -7,6 +7,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import ChatLayout from '../components/ChatLayout';
 
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '' : 'http://localhost:8000');
+
 // ─── Upload & Parse Modal ────────────────────────────────────────────
 function UploadModal({ onClose, onParsed }) {
   const [file, setFile] = useState(null);
@@ -37,7 +39,7 @@ function UploadModal({ onClose, onParsed }) {
       if (text.trim()) fd.append('prescription_text', text.trim());
       fd.append('save_to_db', 'true');
 
-      const res = await fetch('http://localhost:8000/api/prescriptions/upload', {
+      const res = await fetch(`${API_URL}/api/prescriptions/upload`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd,
@@ -153,7 +155,9 @@ function ParsedResultModal({ parsed, prescriptionId, onClose, onSaved }) {
     setApplyError(null);
     try {
       const token = localStorage.getItem('authToken');
-      const res = await fetch('http://localhost:8000/api/medicine/bulk-reminders', {
+
+      // 1. Create medicine reminders
+      const res = await fetch(`${API_URL}/api/medicine/bulk-reminders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ medicines: parsed.medicines }),
@@ -161,7 +165,25 @@ function ParsedResultModal({ parsed, prescriptionId, onClose, onSaved }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Failed');
 
-      // Store prescription context in localStorage for other pages to read
+      // 2. Create a health log entry so it shows in Health Tracking
+      await fetch(`${API_URL}/api/health/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          symptoms: parsed.diagnosis ? [parsed.diagnosis] : [],
+          notes: [
+            parsed.diagnosis ? `Diagnosis: ${parsed.diagnosis}` : '',
+            parsed.doctor_name ? `Doctor: ${parsed.doctor_name}` : '',
+            parsed.medicines?.length ? `Medicines: ${parsed.medicines.map(m => m.name).join(', ')}` : '',
+            parsed.lab_tests?.length ? `Lab Tests: ${parsed.lab_tests.join(', ')}` : '',
+            parsed.dietary_advice ? `Diet: ${parsed.dietary_advice}` : '',
+          ].filter(Boolean).join(' | '),
+          mood: 'okay',
+          from_prescription: true,
+        }),
+      });
+
+      // 3. Store prescription context in localStorage for other pages to read
       localStorage.setItem('activePrescription', JSON.stringify({
         diagnosis: parsed.diagnosis,
         medicines: parsed.medicines,
@@ -226,7 +248,7 @@ function ParsedResultModal({ parsed, prescriptionId, onClose, onSaved }) {
               <div>
                 <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wide">Diagnosis</p>
                 <p className="text-sm text-gray-900 dark:text-white font-medium mt-1">{parsed.diagnosis}</p>
-                {parsed.doctor_name && <p className="text-xs text-gray-500 mt-0.5">Dr. {parsed.doctor_name}</p>}
+                {parsed.doctor_name && <p className="text-xs text-gray-500 mt-0.5">{parsed.doctor_name?.startsWith('Dr') ? parsed.doctor_name : `Dr. ${parsed.doctor_name}`}</p>}
               </div>
             </div>
           )}
@@ -354,7 +376,7 @@ export default function PatientPrescriptions() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000);
       
-      const response = await fetch('http://localhost:8000/api/prescriptions', {
+      const response = await fetch(`${API_URL}/api/prescriptions`, {
         headers: { 
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -420,26 +442,6 @@ export default function PatientPrescriptions() {
             </button>
           </div>
 
-          {/* Active Prescription Banner */}
-          {(() => {
-            const ap = (() => { try { return JSON.parse(localStorage.getItem('activePrescription') || 'null'); } catch { return null; } })();
-            if (!ap) return null;
-            return (
-              <div className="mb-6 p-4 rounded-2xl bg-gradient-to-r from-blue-500/10 to-purple-500/10 border border-blue-500/20 flex items-start gap-3">
-                <Sparkles className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white">Active Prescription Context</p>
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5 truncate">
-                    {ap.diagnosis} · {ap.medicines?.length || 0} medicine(s) applied across your health dashboard
-                  </p>
-                </div>
-                <button onClick={() => { localStorage.removeItem('activePrescription'); fetchPrescriptions(); }} className="text-gray-400 hover:text-red-400 transition-colors">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            );
-          })()}
-
           {loading ? (
             <div className="text-center py-16">
               <div className="inline-block h-10 w-10 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent mb-4"></div>
@@ -476,7 +478,7 @@ export default function PatientPrescriptions() {
                       </div>
                       <div>
                         <p className="font-bold text-gray-900 dark:text-white">
-                          {prescription.source === 'uploaded' ? 'Uploaded Prescription' : `Dr. ${prescription.doctor_name}`}
+                          {prescription.source === 'uploaded' ? 'Uploaded Prescription' : (prescription.doctor_name?.startsWith('Dr') ? prescription.doctor_name : `Dr. ${prescription.doctor_name}`)}
                         </p>
                         <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-0.5">
                           <Calendar className="w-3.5 h-3.5" />
@@ -551,7 +553,7 @@ export default function PatientPrescriptions() {
                         <button
                           onClick={async () => {
                             const token = localStorage.getItem('authToken');
-                            await fetch('http://localhost:8000/api/medicine/bulk-reminders', {
+                            await fetch(`${API_URL}/api/medicine/bulk-reminders`, {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                               body: JSON.stringify({ medicines: prescription.medicines }),

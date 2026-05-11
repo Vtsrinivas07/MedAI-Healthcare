@@ -1,0 +1,88 @@
+
+\chapter{Literature Survey}
+
+\section{AI in Healthcare Platforms}
+
+Recent healthcare software trends show a transition from isolated apps to integrated care platforms that support patients, doctors, and administrators together. Traditional systems focused on record-keeping and appointment scheduling, while modern systems increasingly include conversational support, AI triage, digital prescriptions, and longitudinal tracking.
+
+Topol~\cite{topol} provides a comprehensive overview of how AI is converging with clinical practice, arguing that high-performance medicine requires combining human expertise with machine intelligence rather than replacing one with the other. This perspective directly motivates the design of MedAI, where AI outputs are always framed as preliminary assessments with explicit disclaimers and specialist routing.
+
+However, many existing healthcare chat systems are still text-only and lack strong multimodal reasoning. This limits their utility when users upload reports, prescriptions, or diagnostic images. MedAI addresses this gap by combining multimodal inputs with structured care outputs in one workflow.
+
+\section{Medical Image Classification}
+
+Medical image AI research has demonstrated strong performance from deep convolutional architectures across skin, chest, pathology, and retinal datasets.
+
+\subsection{Skin Lesion Classification}
+
+Esteva et al.~\cite{esteva} demonstrated dermatologist-level classification of skin cancer using deep neural networks trained on a large dataset of dermoscopic images. Their work established that CNNs can match specialist performance on binary and multi-class skin lesion tasks. The HAM10000 dataset~\cite{ham10000}, which forms the basis of DermaMNIST, provides 10,015 dermatoscopic images across seven diagnostic categories and is the primary benchmark for skin lesion classification in this project.
+
+\subsection{Chest Radiograph Analysis}
+
+Rajpurkar et al.~\cite{chexnet} introduced CheXNet, a 121-layer DenseNet trained on ChestX-ray14 that achieved radiologist-level pneumonia detection. Wang et al.~\cite{chestxray14} released the ChestX-ray14 dataset containing over 100,000 frontal-view chest X-rays with 14 disease labels, which forms the basis of ChestMNIST. These works motivate the inclusion of ChestMNIST (14-class multi-label) in the MedAI modality set.
+
+\subsection{Retinal Image Analysis}
+
+Gulshan et al.~\cite{gulshan2016} developed a deep learning algorithm for diabetic retinopathy detection in retinal fundus photographs, achieving high sensitivity and specificity comparable to ophthalmologists. Kermany et al.~\cite{kermany2018} demonstrated image-based deep learning for identifying medical diagnoses including retinal OCT pathologies, motivating the inclusion of OCTMNIST in the MedAI modality set.
+
+\subsection{Abdominal Organ Classification}
+
+Litjens et al.~\cite{litjens2017} and Shen et al.~\cite{shen2017} provide comprehensive surveys of deep learning in medical image analysis, covering organ segmentation and classification tasks. These works motivate the inclusion of OrganSMNIST (11-class abdominal organ classification from CT slices) in the MedAI modality set.
+
+\subsection{MedMNIST Benchmark}
+
+Yang et al.~\cite{medmnistv2} introduced MedMNIST v2, a large-scale lightweight benchmark providing standardised 2D and 3D medical image datasets across multiple anatomical domains. The benchmark enables consistent cross-task model comparison using fixed train/validation/test splits and standardised preprocessing. MedAI uses four MedMNIST 2D subsets (DermaMNIST, ChestMNIST, OCTMNIST, OrganSMNIST) as the training and evaluation foundation for the image diagnosis pipeline.
+
+\subsection{Backbone Architectures}
+
+He et al.~\cite{resnet} introduced ResNet with residual connections that enable training of very deep networks, achieving strong performance on ImageNet and medical imaging benchmarks. Huang et al.~\cite{densenet} proposed DenseNet with dense connections between all layers, which has shown particular effectiveness for medical image classification due to its feature reuse properties. Tan and Le~\cite{efficientnet} proposed EfficientNet, a family of convolutional neural networks that achieve state-of-the-art accuracy through compound scaling of depth, width, and resolution. The \texttt{timm} library~\cite{timm} provides pretrained implementations of all three architectures used in this project; EfficientNet is used during training and EfficientNet is used in the production inference service.
+
+\section{Retrieval-Augmented Generation}
+
+Lewis et al.~\cite{rag} introduced Retrieval-Augmented Generation (RAG), which combines parametric knowledge from a language model with non-parametric retrieval from an external document store. RAG has emerged as a practical method to provide source-informed responses by combining query-time retrieval from curated documents with generation. In healthcare interfaces, this is particularly useful for explanation support, safety notes, and contextual recommendations. MedAI implements RAG using Chroma (persistent) and FAISS (in-memory) vector databases with \texttt{all-MiniLM-L6-v2} sentence embeddings, with lazy loading to avoid blocking API startup.
+
+\section{Large Language Models in Healthcare}
+
+Singhal et al.~\cite{llm_health} demonstrated that large language models can encode substantial clinical knowledge when appropriately prompted and fine-tuned, achieving strong performance on medical question-answering benchmarks. This work motivates the use of LLMs in the MedAI AI service layer for generating patient-friendly explanations, while also highlighting the importance of prompt discipline to prevent overconfident medical advice. MedAI's AI service defaults to Gemini (\texttt{gemini-2.5-flash}) and supports OpenAI, HuggingFace (Mixtral-8x7B-Instruct), and Ollama (llama3) as alternative providers.
+
+\section{Optimisation and Training Methods}
+
+Loshchilov and Hutter~\cite{adamw} introduced AdamW, a variant of the Adam optimiser with decoupled weight decay regularisation. AdamW is used as the primary optimiser in the MedAI training pipeline with $\text{lr}=3\times10^{-4}$ and $\text{wd}=10^{-4}$. Ioffe and Szegedy~\cite{batchnorm} introduced batch normalisation, which accelerates deep network training and is a core component of all three backbone architectures. Srivastava et al.~\cite{dropout} introduced dropout regularisation, which is applied in the training pipeline to reduce overfitting.
+
+\section{Evaluation Metrics}
+
+Cohen~\cite{cohen1960} introduced the kappa coefficient as a measure of inter-rater agreement beyond chance-corrected accuracy. It is particularly useful in imbalanced classification settings such as DermaMNIST, where a naive classifier that always predicts the majority class can achieve high accuracy but low kappa. Selvaraju et al.~\cite{gradcam} introduced Grad-CAM for visual explanations from deep networks via gradient-based localisation, which is identified as a future extension for the MedAI diagnosis pipeline to provide per-prediction saliency maps.
+
+\section{Comparison of Related Systems}
+
+Table~\ref{tab:related_work} summarises representative related systems and how MedAI differs from each.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of MedAI with Related Systems}
+\label{tab:related_work}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|p{0.20\linewidth}|p{0.18\linewidth}|p{0.18\linewidth}|p{0.18\linewidth}|p{0.16\linewidth}|}
+\hline
+\textbf{System} & \textbf{Modality} & \textbf{Architecture} & \textbf{Downstream Actions} & \textbf{Full-Stack} \\
+\hline
+Esteva et al.~\cite{esteva}     & Skin only      & Single CNN         & None          & No  \\
+CheXNet~\cite{chexnet}          & Chest only     & DenseNet121        & None          & No  \\
+Gulshan et al.~\cite{gulshan2016} & Retina only  & Inception          & None          & No  \\
+MedMNIST v2~\cite{medmnistv2}   & 12 modalities  & ResNet18 baseline  & None          & No  \\
+\textbf{MedAI (ours)}           & \textbf{4 modalities} & \textbf{ResNet50, DenseNet121, EfficientNet} & \textbf{Specialist routing, tests, pharmacy, reminders} & \textbf{Yes} \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\section{Research Gap}
+
+From the surveyed work, three limitations are commonly observed in existing systems:
+\begin{itemize}
+    \item standalone model demos without downstream healthcare actions;
+    \item single-architecture approaches without systematic comparison across modalities;
+    \item weak confidence governance and safety framing in user-facing recommendations.
+\end{itemize}
+
+MedAI is designed to reduce these gaps by implementing a systematic multi-architecture comparison (ResNet50, DenseNet121, EfficientNet) across four MedMNIST modalities, selecting the best model per modality, and connecting predictions to structured clinical responses with specialist routing, test suggestions, and explicit disclaimers. The platform combines MedMNIST-based multi-architecture model selection with a complete full-stack healthcare application including role-based access control, RAG-grounded explanations, and in-chat care action modules.

@@ -1,0 +1,17 @@
+
+\newpage
+\addcontentsline{toc}{chapter}{\MakeUppercase{Abstract}}
+\thispagestyle{empty}
+\begin{spacing}{1.2}
+\chapter*{Abstract}
+
+MedAI is a full-stack healthcare web platform that integrates conversational AI, image-based medical diagnosis, patient self-management, clinician workflows, and administrative oversight into a single cohesive application. The system is built on a FastAPI~0.109.0 backend with MongoDB persistence, Redis-backed rate limiting, and role-aware JWT authentication supporting three user roles: patient, doctor, and administrator. The frontend is implemented in React~18 with Vite~5, Tailwind CSS, and lazy-loaded routing across 27 protected routes. The backend exposes 14 modular router modules covering authentication, chat, health tracking, medicine reminders, pharmacy, lab tests, prescriptions, consultations, diagnosis, and administration.
+
+The core technical contribution is a systematic multi-architecture medical image diagnosis pipeline built on four MedMNIST 2D modalities: DermaMNIST (skin, 7 classes), ChestMNIST (chest, 14-label multi-label), OCTMNIST (retinal OCT, 4 classes), and OrganSMNIST (abdominal organ, 11 classes). 
+Three backbone architectures---ResNet50, DenseNet121, and EfficientNet---are trained and evaluated per modality using the notebook \texttt{medical\_image\_classification.ipynb} with AdamW ($\text{lr}=3\times10^{-4}$, $\text{wd}=10^{-4}$), batch size 32, up to 20 epochs, and early stopping (patience~=~3). EfficientNet achieves the best performance across all four modalities with test accuracies of 0.7791 (skin), 0.7685 (chest), 0.8610 (OCT), and 0.8109 (organ-S), yielding an average accuracy of 0.8049. The best checkpoint per modality is deployed in production via the \texttt{ImageDiagnosisService} using an EfficientNet inference architecture.
+
+Rather than returning isolated classification labels, the platform transforms predictions into structured clinical responses that include specialist routing, suggested tests, treatment context, and explicit safety disclaimers. A provider-agnostic AI service supports Gemini (\texttt{gemini-2.5-flash}), OpenAI, HuggingFace, and Ollama. Retrieval-augmented generation (RAG) is implemented using Chroma and FAISS vector databases with \texttt{all-MiniLM-L6-v2} sentence embeddings over a curated medical document corpus, grounding LLM explanations in domain knowledge.
+
+This report describes the system architecture, training methodology, service decomposition, modality normalisation, and operational design choices that make the platform practical to extend and deploy as an AI-assisted healthcare decision-support tool.
+
+\end{spacing}

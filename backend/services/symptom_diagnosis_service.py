@@ -104,7 +104,9 @@ class SymptomDiagnosisService:
                 return self._predict_sklearn(text)
             except Exception as exc:
                 logger.warning(f"sklearn prediction failed, falling back to keywords: {exc}")
-                # Fall back to keyword-based prediction
+                # Disable sklearn for the rest of this process lifetime to avoid repeated failures
+                self._sklearn_pipeline = None
+                self.model_kind = "keyword-rules"
                 return self._predict_keywords(text)
 
         return self._predict_keywords(text)

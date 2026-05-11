@@ -22,6 +22,130 @@ const SPECIALTIES = [
   { id: 'Dentist', label: 'Dentist', icon: Zap },
 ];
 
+// Demo doctors — always shown by default (seeded in MongoDB, shown as fallback too)
+const DEMO_DOCTORS = [
+  {
+    _id: 'demo1',
+    name: 'Dr. Aisha Patel',
+    specialty: 'General Physician',
+    qualification: 'MBBS, MD (Internal Medicine)',
+    experience_years: 10,
+    consultation_fee: 500,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Experienced general physician specializing in preventive care, chronic disease management, and primary healthcare.',
+    languages: ['English', 'Telugu', 'Hindi'],
+    rating: 4.8,
+    reviews: 312,
+    available_for_message: true,
+    available_for_voice: true,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Today, 4:00 PM',
+    distance: '1.5 km',
+    is_demo: true,
+  },
+  {
+    _id: 'demo2',
+    name: 'Dr. Michael Chen',
+    specialty: 'Cardiologist',
+    qualification: 'MBBS, MD, DM (Cardiology)',
+    experience_years: 15,
+    consultation_fee: 1200,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Senior cardiologist with expertise in interventional cardiology, heart failure management, and preventive cardiology.',
+    languages: ['English', 'Hindi'],
+    rating: 4.9,
+    reviews: 487,
+    available_for_message: true,
+    available_for_voice: false,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Tomorrow, 10:00 AM',
+    distance: '2.1 km',
+    is_demo: true,
+  },
+  {
+    _id: 'demo3',
+    name: 'Dr. Sofia Martinez',
+    specialty: 'Pulmonologist',
+    qualification: 'MBBS, MD (Pulmonology), FCCP',
+    experience_years: 12,
+    consultation_fee: 900,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Pulmonologist specializing in chest findings, respiratory conditions, asthma, COPD, and lung disease management.',
+    languages: ['English', 'Telugu'],
+    rating: 4.7,
+    reviews: 256,
+    available_for_message: true,
+    available_for_voice: true,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Today, 3:00 PM',
+    distance: '1.8 km',
+    is_demo: true,
+  },
+  {
+    _id: 'demo4',
+    name: 'Dr. Rahul Iyer',
+    specialty: 'Ophthalmologist',
+    qualification: 'MBBS, MS (Ophthalmology), FRCS',
+    experience_years: 14,
+    consultation_fee: 800,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Ophthalmologist specializing in retina, vision disorders, and OCT-based review. Expert in diabetic retinopathy and glaucoma.',
+    languages: ['English', 'Telugu', 'Tamil'],
+    rating: 4.8,
+    reviews: 198,
+    available_for_message: true,
+    available_for_voice: true,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Today, 5:30 PM',
+    distance: '2.4 km',
+    is_demo: true,
+  },
+  {
+    _id: 'demo5',
+    name: 'Dr. Priya Sharma',
+    specialty: 'Dermatologist',
+    qualification: 'MBBS, MD (Dermatology)',
+    experience_years: 9,
+    consultation_fee: 700,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Dermatologist specializing in skin disease diagnosis, cosmetic dermatology, and AI-assisted skin lesion analysis.',
+    languages: ['English', 'Telugu', 'Hindi'],
+    rating: 4.9,
+    reviews: 341,
+    available_for_message: true,
+    available_for_voice: true,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Today, 6:00 PM',
+    distance: '1.2 km',
+    is_demo: true,
+  },
+  {
+    _id: 'demo6',
+    name: 'Dr. Arjun Nair',
+    specialty: 'Neurologist',
+    qualification: 'MBBS, MD, DM (Neurology)',
+    experience_years: 18,
+    consultation_fee: 1500,
+    location: 'Amaravati, Andhra Pradesh',
+    bio: 'Neurologist specializing in brain disorders, epilepsy, stroke management, and neuroimaging interpretation.',
+    languages: ['English', 'Malayalam', 'Hindi'],
+    rating: 5.0,
+    reviews: 523,
+    available_for_message: true,
+    available_for_voice: false,
+    available_for_video: true,
+    available_for_appointment: true,
+    next_available: 'Tomorrow, 9:00 AM',
+    distance: '3.0 km',
+    is_demo: true,
+  },
+];
+
 const CITIES = [
   'Delhi',
   'Mumbai',
@@ -791,12 +915,66 @@ function ActionModal({ doctor, action, onClose }) {
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const API_URL =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL
+      ? import.meta.env.VITE_API_URL
+      : 'http://localhost:8000';
 
   const TIME_SLOTS = ['09:00 AM', '10:00 AM', '11:00 AM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'];
 
-  const handleSubmit = () => {
-    setSubmitted(true);
-    setTimeout(onClose, 2000);
+  // Convert "09:00 AM" → "09:00"
+  const to24h = (slot) => {
+    if (!slot) return '09:00';
+    const [time, period] = slot.split(' ');
+    let [h, m] = time.split(':').map(Number);
+    if (period === 'PM' && h !== 12) h += 12;
+    if (period === 'AM' && h === 12) h = 0;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
+  const handleSubmit = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = localStorage.getItem('authToken');
+      if (token) {
+        const consultationType =
+          action === 'appointment' ? 'in-person' :
+          action === 'video' ? 'video' :
+          action === 'voice' ? 'voice' : 'message';
+
+        const payload = {
+          doctor_name: doctor.name,
+          doctor_id: doctor._id?.startsWith('mock') ? null : doctor._id,
+          specialization: doctor.specialty,
+          consultation_type: consultationType,
+          status: 'scheduled',
+          date: selectedDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
+          time: to24h(selectedTime) || '10:00',
+          chief_complaint: message || `${consultationType} consultation with ${doctor.name}`,
+          notes: message || '',
+          fee: doctor.consultation_fee,
+        };
+
+        await fetch(`${API_URL}/api/consultations`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+      }
+    } catch {
+      // Non-blocking — still show success to user
+    } finally {
+      setLoading(false);
+      setSubmitted(true);
+      setTimeout(onClose, 2500);
+    }
   };
 
   if (submitted) {
@@ -922,11 +1100,13 @@ function ActionModal({ doctor, action, onClose }) {
           <button
             onClick={handleSubmit}
             disabled={
+              loading ||
               (action === 'message' && !message.trim()) ||
               (action === 'appointment' && (!selectedDate || !selectedTime))
             }
-            className="w-full py-3 rounded-xl bg-primary text-white font-semibold hover:bg-blue-600 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 rounded-xl bg-primary text-white font-semibold hover:bg-blue-600 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
+            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             {action === 'message' && 'Send Message'}
             {action === 'voice' && 'Start Voice Call'}
             {action === 'video' && 'Join Video Call'}
@@ -959,7 +1139,9 @@ function DoctorCard({ doctor, onAction }) {
             {initials}
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-gray-900 dark:text-white font-bold text-base truncate">{doctor.name}</h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-gray-900 dark:text-white font-bold text-base truncate">{doctor.name}</h3>
+            </div>
             <p className="text-primary text-sm font-medium">{doctor.specialty}</p>
             <div className="flex items-center gap-3 mt-1">
               <div className="flex items-center gap-1">
@@ -1084,7 +1266,7 @@ export default function NearbyDoctors() {
   const [locationError, setLocationError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedSpecialty, setSelectedSpecialty] = useState('all');
-  const [doctors, setDoctors] = useState([]);
+  const [doctors, setDoctors] = useState(DEMO_DOCTORS);
   const [loading, setLoading] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // { doctor, action }
 
@@ -1143,52 +1325,87 @@ export default function NearbyDoctors() {
     setLoading(true);
     try {
       const token = localStorage.getItem('authToken');
-      // Use searchLocation if provided, otherwise use detected city
       const city = searchLocation.trim() || localStorage.getItem('userCity') || '';
+
+      // City-filtered non-demo doctors
       const params = new URLSearchParams();
       if (selectedSpecialty !== 'all') params.set('specialty', selectedSpecialty);
       if (search) params.set('search', search);
       if (city) params.set('city', city);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      // Demo doctors — always fetch ALL of them (no specialty/search filter so they always appear)
+      const demoParams = new URLSearchParams();
+      demoParams.set('is_demo', 'true');
+
+      const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+
+      let apiDoctors = [];
+      let demoDoctors = [];
 
       try {
-        const res = await fetch(`http://localhost:8000/api/doctor/search?${params}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+        const [cityRes, demoRes] = await Promise.all([
+          fetch(`${BASE}/api/doctor/search?${params}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }).catch(() => null),
+          fetch(`${BASE}/api/doctor/search?${demoParams}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }).catch(() => null),
+        ]);
         clearTimeout(timeoutId);
 
-        if (res.ok) {
-          const data = await res.json();
-          const apiDoctors = data.data || [];
-          
-          // If API returns results, use them
-          if (apiDoctors.length > 0) {
-            setDoctors(apiDoctors);
-            return;
-          }
+        if (cityRes?.ok) {
+          const data = await cityRes.json().catch(() => ({}));
+          apiDoctors = (data.data || []).filter(d => !d.is_demo);
+        }
+        if (demoRes?.ok) {
+          const data = await demoRes.json().catch(() => ({}));
+          demoDoctors = (data.data || []).filter(d => d.is_demo);
         }
       } catch (err) {
-        clearTimeout(timeoutId);
+        console.error('Doctor fetch error:', err);
       }
-      
-      // Fallback: Filter mock data based on search criteria
+
+      // Apply specialty/search filter to demo doctors on the frontend
+      // (so they still respond to filters but are always fetched)
+      let filteredDemo = demoDoctors;
+      if (selectedSpecialty !== 'all') {
+        filteredDemo = filteredDemo.filter(d =>
+          (d.specialty || '').toLowerCase().includes(selectedSpecialty.toLowerCase())
+        );
+      }
+      if (search) {
+        const q = search.toLowerCase();
+        filteredDemo = filteredDemo.filter(d =>
+          (d.name || '').toLowerCase().includes(q) ||
+          (d.specialty || '').toLowerCase().includes(q)
+        );
+      }
+
+      // Merge: demo doctors first, then city-specific doctors
+      const merged = [...filteredDemo, ...apiDoctors];
+
+      if (merged.length > 0) {
+        setDoctors(merged);
+        return;
+      }
+
+      // Fallback to mock data only if API completely failed
       let filtered = MOCK_DOCTORS;
-      
       if (city) {
         filtered = filtered.filter(doc =>
           doc.location.toLowerCase().includes(city.toLowerCase())
         );
       }
-      
       if (selectedSpecialty !== 'all') {
         filtered = filtered.filter(doc =>
           doc.specialty.toLowerCase().includes(selectedSpecialty.toLowerCase())
         );
       }
-      
       if (search) {
         filtered = filtered.filter(doc =>
           doc.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -1196,10 +1413,11 @@ export default function NearbyDoctors() {
           doc.location.toLowerCase().includes(search.toLowerCase())
         );
       }
-      
-      setDoctors(filtered);
+      // Always show at least demo doctors
+      setDoctors(filtered.length > 0 ? filtered : filteredDemo.length > 0 ? filteredDemo : DEMO_DOCTORS);
     } catch {
-      setDoctors([]);
+      // On any error, always show demo doctors
+      setDoctors(DEMO_DOCTORS);
     } finally {
       setLoading(false);
     }
@@ -1226,9 +1444,6 @@ export default function NearbyDoctors() {
 
           {/* Location Selection */}
           <div className="mb-6 space-y-3">
-            {/* Current/Detected Location Banner */}
-            <LocationBanner location={locationName} onRefresh={detectLocation} loading={locationLoading} />
-            
             {/* City Dropdown */}
             <div className="relative">
               <div

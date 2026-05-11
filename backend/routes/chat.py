@@ -24,16 +24,25 @@ async def chat(
     user_id = str(current_user["_id"])
     
     # Get or create session
-    if chat_request.session_id:
-        session = await db.chat_sessions.find_one({
-            "_id": ObjectId(chat_request.session_id),
-            "user_id": user_id
-        })
+    if chat_request.session_id and chat_request.session_id != "null":
+        try:
+            session = await db.chat_sessions.find_one({
+                "_id": ObjectId(chat_request.session_id),
+                "user_id": user_id
+            })
+        except Exception:
+            session = None
         if not session:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Chat session not found"
-            )
+            # Session not found — create a new one instead of 404
+            session = {
+                "user_id": user_id,
+                "title": chat_request.message[:50] + "..." if len(chat_request.message) > 50 else chat_request.message,
+                "messages": [],
+                "created_at": datetime.utcnow(),
+                "updated_at": datetime.utcnow()
+            }
+            result = await db.chat_sessions.insert_one(session)
+            session["_id"] = result.inserted_id
     else:
         # Create new session
         session = {
@@ -58,12 +67,14 @@ async def chat(
         if chat_request.use_rag:
             ai_response, sources = await ai_service.get_rag_response(
                 chat_request.message,
-                session.get("messages", [])
+                session.get("messages", []),
+                max_output_tokens=400,
             )
         else:
             ai_response = await ai_service.get_simple_response(
                 chat_request.message,
-                session.get("messages", [])
+                session.get("messages", []),
+                max_tokens=400,
             )
             sources = None
     except Exception as e:
@@ -134,7 +145,7 @@ Please try again in a moment, or contact our support team for assistance."""
         sources=sources
     )
 
-@router.get("/sessions", response_model=List[ChatSession])
+@router.get("/sessions")
 async def get_sessions(current_user: dict = Depends(get_current_user)):
     """Get all chat sessions for current user"""
     db = get_database()
@@ -144,12 +155,22 @@ async def get_sessions(current_user: dict = Depends(get_current_user)):
         {"user_id": user_id}
     ).sort("updated_at", -1).to_list(100)
     
+    result = []
     for session in sessions:
         session["_id"] = str(session["_id"])
+        # Serialize datetime fields to ISO strings so JSON encoding works
+        for field in ("created_at", "updated_at"):
+            if field in session and hasattr(session[field], "isoformat"):
+                session[field] = session[field].isoformat()
+        # Serialize message timestamps
+        for msg in session.get("messages", []):
+            if "timestamp" in msg and hasattr(msg["timestamp"], "isoformat"):
+                msg["timestamp"] = msg["timestamp"].isoformat()
+        result.append(session)
     
-    return sessions
+    return result
 
-@router.get("/sessions/{session_id}", response_model=ChatSession)
+@router.get("/sessions/{session_id}")
 async def get_session(
     session_id: str,
     current_user: dict = Depends(get_current_user)
@@ -170,6 +191,13 @@ async def get_session(
         )
     
     session["_id"] = str(session["_id"])
+    for field in ("created_at", "updated_at"):
+        if field in session and hasattr(session[field], "isoformat"):
+            session[field] = session[field].isoformat()
+    for msg in session.get("messages", []):
+        if "timestamp" in msg and hasattr(msg["timestamp"], "isoformat"):
+            msg["timestamp"] = msg["timestamp"].isoformat()
+    
     return session
 
 @router.delete("/sessions/{session_id}")
@@ -251,8 +279,8 @@ async def upload_file(
                 "or upload a **PDF / DOCX** export of the document instead."
             )
     else:
-        from services.document_extract import extract_document_text
-        extracted, extract_note = extract_document_text(file.filename, file.content_type, file_content)
+        from services.document_extract import extract_document_text_async
+        extracted, extract_note = await extract_document_text_async(file.filename, file.content_type, file_content)
 
     preview = (extracted or "")[:1200]
     user_content = message or f"I've uploaded **{file.filename}** ({file_size / 1024:.1f} KB)."

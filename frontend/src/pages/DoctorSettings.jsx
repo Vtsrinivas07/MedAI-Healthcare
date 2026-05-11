@@ -1,30 +1,119 @@
-import React, { useState } from 'react';
-import { Save, User, Bell, Clock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Save, User, Bell, Clock, Loader2 } from 'lucide-react';
+
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '' : 'http://localhost:8000');
+
+const EMPTY = {
+  name: '',
+  specialization: '',
+  email: '',
+  phone: '',
+  address: '',
+  consultationFee: '',
+  experience: '',
+  enableNotifications: true,
+  enableEmailAlerts: true,
+  autoConfirmAppointments: false,
+  workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+  workingHours: { start: '09:00', end: '17:00' },
+};
+
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
 export default function DoctorSettings() {
-  const [settings, setSettings] = useState({
-    name: 'Dr. Sarah Johnson',
-    specialization: 'Cardiology',
-    email: 'dr.sarah@medai.com',
-    phone: '+1 234-567-8900',
-    address: '123 Medical Center, New York, NY 10001',
-    consultationFee: '100',
-    experience: '15',
-    enableNotifications: true,
-    enableEmailAlerts: true,
-    autoConfirmAppointments: false,
-    workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
-    workingHours: { start: '09:00', end: '17:00' },
-  });
+  const [settings, setSettings] = useState(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState(null); // { type: 'success'|'error', msg }
 
-  const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const showToast = (type, msg) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3500);
+  };
 
-  const handleSave = () => alert('Settings saved successfully!');
+  // Load current user on mount
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const token = localStorage.getItem('authToken');
+        if (!token) return;
+        const res = await fetch(`${API_URL}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const user = await res.json();
+        setSettings(prev => ({
+          ...prev,
+          name: user.name || '',
+          email: user.email || '',
+          phone: user.mobile || '',
+          address: user.location || '',
+          specialization: user.specialty || '',
+          consultationFee: user.consultation_fee != null ? String(user.consultation_fee) : '',
+          experience: user.experience_years != null ? String(user.experience_years) : '',
+        }));
+      } catch (e) {
+        console.error('Failed to load profile', e);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchProfile();
+  }, []);
 
-  const inputClass = 'w-full px-4 py-2.5 border border-gray-200 dark:border-[#3d4d5d] rounded-xl bg-gray-50 dark:bg-[#283039] text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary text-sm';
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const token = localStorage.getItem('authToken');
+      const res = await fetch(`${API_URL}/api/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: settings.name,
+          mobile: settings.phone,
+          location: settings.address,
+          specialty: settings.specialization,
+          consultation_fee: settings.consultationFee ? Number(settings.consultationFee) : undefined,
+          experience_years: settings.experience ? Number(settings.experience) : undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || err.message || 'Save failed');
+      }
+      showToast('success', 'Settings saved successfully!');
+    } catch (e) {
+      showToast('error', e.message || 'Failed to save settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    'w-full px-4 py-2.5 border border-gray-200 dark:border-[#3d4d5d] rounded-xl bg-gray-50 dark:bg-[#283039] text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary text-sm';
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-[#101922]">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-[#101922]">
+      {/* Toast */}
+      {toast && (
+        <div className={`fixed top-4 right-4 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all ${
+          toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'
+        }`}>
+          {toast.msg}
+        </div>
+      )}
+
       {/* Header */}
       <div className="sticky top-0 z-10 bg-white dark:bg-[#111418] border-b border-gray-200 dark:border-[#283039] px-6 py-4">
         <div className="flex items-center justify-between">
@@ -39,10 +128,11 @@ export default function DoctorSettings() {
           </div>
           <button
             onClick={handleSave}
-            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-xl hover:bg-blue-600 transition text-sm font-medium"
+            disabled={saving}
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-xl hover:bg-blue-600 transition text-sm font-medium disabled:opacity-60"
           >
-            <Save className="w-4 h-4" />
-            Save Changes
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {saving ? 'Saving…' : 'Save Changes'}
           </button>
         </div>
       </div>
@@ -60,35 +150,35 @@ export default function DoctorSettings() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Full Name</label>
-                <input type="text" value={settings.name} onChange={e => setSettings({...settings, name: e.target.value})} className={inputClass} />
+                <input type="text" value={settings.name} onChange={e => setSettings({ ...settings, name: e.target.value })} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Specialization</label>
-                <input type="text" value={settings.specialization} onChange={e => setSettings({...settings, specialization: e.target.value})} className={inputClass} />
+                <input type="text" value={settings.specialization} onChange={e => setSettings({ ...settings, specialization: e.target.value })} className={inputClass} />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Email</label>
-                <input type="email" value={settings.email} onChange={e => setSettings({...settings, email: e.target.value})} className={inputClass} />
+                <input type="email" value={settings.email} onChange={e => setSettings({ ...settings, email: e.target.value })} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Phone</label>
-                <input type="tel" value={settings.phone} onChange={e => setSettings({...settings, phone: e.target.value})} className={inputClass} />
+                <input type="tel" value={settings.phone} onChange={e => setSettings({ ...settings, phone: e.target.value })} className={inputClass} />
               </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Clinic Address</label>
-              <input type="text" value={settings.address} onChange={e => setSettings({...settings, address: e.target.value})} className={inputClass} />
+              <input type="text" value={settings.address} onChange={e => setSettings({ ...settings, address: e.target.value })} className={inputClass} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Consultation Fee ($)</label>
-                <input type="number" value={settings.consultationFee} onChange={e => setSettings({...settings, consultationFee: e.target.value})} className={inputClass} />
+                <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Consultation Fee (₹)</label>
+                <input type="number" value={settings.consultationFee} onChange={e => setSettings({ ...settings, consultationFee: e.target.value })} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Years of Experience</label>
-                <input type="number" value={settings.experience} onChange={e => setSettings({...settings, experience: e.target.value})} className={inputClass} />
+                <input type="number" value={settings.experience} onChange={e => setSettings({ ...settings, experience: e.target.value })} className={inputClass} />
               </div>
             </div>
           </div>
@@ -118,9 +208,9 @@ export default function DoctorSettings() {
                     <input
                       type="checkbox"
                       checked={settings.workingDays.includes(day)}
-                      onChange={(e) => {
-                        if (e.target.checked) setSettings({...settings, workingDays: [...settings.workingDays, day]});
-                        else setSettings({...settings, workingDays: settings.workingDays.filter(d => d !== day)});
+                      onChange={e => {
+                        if (e.target.checked) setSettings({ ...settings, workingDays: [...settings.workingDays, day] });
+                        else setSettings({ ...settings, workingDays: settings.workingDays.filter(d => d !== day) });
                       }}
                       className="w-4 h-4 text-primary rounded focus:ring-primary"
                     />
@@ -132,11 +222,11 @@ export default function DoctorSettings() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">Start Time</label>
-                <input type="time" value={settings.workingHours.start} onChange={e => setSettings({...settings, workingHours: {...settings.workingHours, start: e.target.value}})} className={inputClass} />
+                <input type="time" value={settings.workingHours.start} onChange={e => setSettings({ ...settings, workingHours: { ...settings.workingHours, start: e.target.value } })} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-[#9dabb9] uppercase tracking-wide mb-1.5">End Time</label>
-                <input type="time" value={settings.workingHours.end} onChange={e => setSettings({...settings, workingHours: {...settings.workingHours, end: e.target.value}})} className={inputClass} />
+                <input type="time" value={settings.workingHours.end} onChange={e => setSettings({ ...settings, workingHours: { ...settings.workingHours, end: e.target.value } })} className={inputClass} />
               </div>
             </div>
           </div>
@@ -164,7 +254,7 @@ export default function DoctorSettings() {
                 <input
                   type="checkbox"
                   checked={settings[key]}
-                  onChange={(e) => setSettings({...settings, [key]: e.target.checked})}
+                  onChange={e => setSettings({ ...settings, [key]: e.target.checked })}
                   className="w-5 h-5 text-primary rounded focus:ring-primary"
                 />
               </label>

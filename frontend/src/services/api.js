@@ -362,11 +362,12 @@ export const analysisAPI = {
 
 // Unified diagnosis APIs (decision layer + RAG + doctor mapping)
 export const diagnosisAPI = {
-  completeDiagnosis: async ({ symptoms, imageFile, modality = 'skin' }) => {
+  completeDiagnosis: async ({ symptoms, imageFile, modality = 'skin', sessionId = null }) => {
     const formData = new FormData();
     if (symptoms) formData.append('symptoms', symptoms);
     formData.append('modality', modality);
     if (imageFile) formData.append('image', imageFile);
+    if (sessionId && sessionId !== 'null') formData.append('session_id', sessionId);
 
     const response = await api.post('/api/diagnosis/complete', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

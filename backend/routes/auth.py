@@ -193,11 +193,11 @@ async def update_profile(
     user_id = current_user["_id"]
     
     # Fields that can be updated
-    allowed_fields = ["name", "mobile", "location", "date_of_birth", "gender", "height", "weight", "profile_picture"]
+    allowed_fields = ["name", "mobile", "location", "date_of_birth", "gender", "height", "weight", "profile_picture", "specialty", "consultation_fee", "experience_years", "bio", "qualification"]
     update_data = {}
     
     for field in allowed_fields:
-        if field in profile_data:
+        if field in profile_data and profile_data[field] is not None:
             update_data[field] = profile_data[field]
     
     if not update_data:
@@ -221,25 +221,24 @@ async def update_profile(
             detail="User not found"
         )
     
-    # Fetch updated user
-    updated_user = await db.users.find_one({"_id": user_id})
-    
+    # Return merged data without an extra DB round-trip
+    merged = {**current_user, **update_data}
+    merged["_id"] = str(current_user["_id"])
+
     return {
         "message": "Profile updated successfully",
         "user": {
-            "_id": str(updated_user["_id"]),
-            "email": updated_user["email"],
-            "name": updated_user["name"],
-            "role": updated_user["role"],
-            "mobile": updated_user.get("mobile"),
-            "location": updated_user.get("location"),
-            "date_of_birth": updated_user.get("date_of_birth"),
-            "gender": updated_user.get("gender"),
-            "height": updated_user.get("height"),
-            "weight": updated_user.get("weight"),
-            "profile_picture": updated_user.get("profile_picture"),
-            "created_at": updated_user["created_at"],
-            "updated_at": updated_user["updated_at"]
+            "_id": merged["_id"],
+            "email": merged.get("email"),
+            "name": merged.get("name"),
+            "role": merged.get("role"),
+            "mobile": merged.get("mobile"),
+            "location": merged.get("location"),
+            "specialty": merged.get("specialty"),
+            "consultation_fee": merged.get("consultation_fee"),
+            "experience_years": merged.get("experience_years"),
+            "bio": merged.get("bio"),
+            "qualification": merged.get("qualification"),
         }
     }
 

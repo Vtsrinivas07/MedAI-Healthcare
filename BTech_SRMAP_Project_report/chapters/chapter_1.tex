@@ -1,0 +1,131 @@
+
+\chapter{Introduction}
+
+Healthcare software has been steadily moving toward integrated digital ecosystems in which patients, clinicians, and administrators operate within a cohesive platform, as opposed to operating across disparate tools. Various practical pressures are driving this trend. Patients want immediate answers, guided next steps, and convenient access to everyday healthcare workflows such as medication reminders, consultations, and test booking. Clinicians need concise triage information, structured summaries, and access to patient context without navigating fragmented systems. Administrators require observability over users, roles, analytics, and operational settings. Meanwhile, AI systems are increasingly expected to support more than generic text chat; they must operate across images, documents, and clinical knowledge sources while preserving safe use boundaries. MedAI is designed in response to these requirements.
+
+The global digital health market is growing rapidly, driven by increasing smartphone penetration, rising chronic disease burden, and the need for scalable healthcare delivery. Despite this growth, most existing digital health tools remain siloed: a chatbot here, a symptom checker there, a separate app for prescriptions. Users are forced to navigate multiple disconnected systems to complete a single care journey. MedAI addresses this fragmentation by unifying all major patient, clinician, and administrator workflows into one coherent platform, with AI-assisted diagnosis as the central differentiator.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=4pt, minimum width=3.2cm, minimum height=0.85cm,
+              align=center, font=\small, fill=#1!15, draw=#1!60},
+  wide/.style={draw, rounded corners=4pt, minimum width=11.5cm, minimum height=0.85cm,
+               align=center, font=\small, fill=#1!15, draw=#1!60},
+  arr/.style={->, thick, draw=gray!60},
+  lbl/.style={font=\footnotesize\bfseries, anchor=east, text width=1.6cm, align=right}
+]
+%% Row 0 — role labels (shifted right to make room for side labels)
+\node[font=\footnotesize\bfseries] at (2.0, 0)   {Patient};
+\node[font=\footnotesize\bfseries] at (5.8, 0)   {Doctor};
+\node[font=\footnotesize\bfseries] at (9.6, 0)   {Admin};
+
+%% Row 1 — role boxes
+\node[box=blue]   (pat) at (2.0,  -0.95) {27 Protected\\Routes};
+\node[box=teal]   (doc) at (5.8,  -0.95) {Appointments\\Prescriptions};
+\node[box=purple] (adm) at (9.6,  -0.95) {Users / Roles\\Analytics};
+
+%% Row 2 — Frontend
+\node[wide=orange] (fe) at (5.8, -2.6)
+      {React 18 + Vite 5 \quad Tailwind CSS \quad Axios + JWT Interceptors};
+\node[lbl] at (0.0,-2.6) {Frontend};
+
+%% Row 3 — API
+\node[wide=red] (api) at (5.8, -3.85)
+      {FastAPI 0.109 \quad 14 Router Modules \quad JWT Auth + Rate Limiting};
+\node[lbl] at (0.0,-3.85) {API Layer};
+
+%% Row 4 — Services
+\node[box=green!60!black] (diag) at (2.8,  -5.2) {Image\\Diagnosis};
+\node[box=green!60!black] (ai)   at (5.8,  -5.2) {AI Service\\(Gemini/GPT)};
+\node[box=green!60!black] (rag)  at (8.8,  -5.2) {RAG\\(Chroma+FAISS)};
+\node[lbl] at (0.0,-5.2) {Services};
+
+%% Row 5 — Data
+\node[box=gray, minimum width=4.6cm] (mongo) at (3.4, -6.55) {MongoDB (Motor)};
+\node[box=gray, minimum width=4.6cm] (redis) at (8.2, -6.55) {Redis};
+\node[lbl] at (0.0,-6.55) {Data Layer};
+
+%% Arrows — role boxes to frontend
+\draw[arr] (pat.south) -- ++(0,-0.35) -| (fe.north -| pat.south);
+\draw[arr] (doc.south) -- ++(0,-0.35) -| (fe.north -| doc.south);
+\draw[arr] (adm.south) -- ++(0,-0.35) -| (fe.north -| adm.south);
+\draw[arr] (fe)  -- (api);
+\draw[arr] (api.south -| diag.north) -- (diag.north);
+\draw[arr] (api.south -| ai.north)   -- (ai.north);
+\draw[arr] (api.south -| rag.north)  -- (rag.north);
+\draw[arr] (diag.south) -- (mongo.north -| diag.south);
+\draw[arr] (ai.south)   -- (mongo.north -| ai.south);
+\draw[arr] (rag.south)  -- (redis.north -| rag.south);
+\end{tikzpicture}
+\caption[MedAI platform overview: four-tier architecture.]{MedAI platform overview: four-tier architecture spanning user roles, React frontend, FastAPI service layer, and MongoDB/Redis data layer.\label{fig:intro_overview}}
+\end{figure}
+
+\section{Project Background}
+
+The platform studied in this report is a healthcare-oriented full-stack application that combines a broad set of functional modules. The user-facing side is implemented in React~18 and Vite~5 and includes routes for patient chat, health tracking, medicine reminders, pharmacy browsing, lab tests, prescriptions, consultations, medicine scanning, profile management, and general support. Administrative and doctor-facing routes support dashboards, patient lists, appointment handling, prescriptions, settings, roles, analytics, and onboarding workflows. The backend is implemented in FastAPI~0.109.0 and exposes structured APIs across 14 router modules for authentication, chat, health logs, medicine support, pharmacy ordering, diagnosis, and auxiliary analytics. This architecture allows the system to operate as a single product while keeping each concern separated in code.
+
+\section{Research Gap and Proposed Solution}
+
+In many healthcare chat applications, image input is treated as a generic prompt augmentation step, where the model is asked to infer meaning from a photo or a textual description. That approach is too loose for a meaningful clinical classification task. MedAI instead treats image diagnosis as a first-class pipeline with its own model loading, modality normalisation, and confidence reporting logic.
+
+The training notebook \texttt{medical\_image\_classification.ipynb} trains three backbone architectures---ResNet50, DenseNet121, and EfficientNet---on four MedMNIST 2D subsets (DermaMNIST, ChestMNIST, OCTMNIST, OrganSMNIST) and selects the best-performing model per modality for production deployment. The production service (\texttt{backend/services/image\_diagnosis\_service.py}) deploys the winning checkpoint using an EfficientNet inference architecture. The pipeline does not merely return a label. It transforms the output into a structured result that includes disease prediction, confidence, top predictions, doctor specialty mapping, treatment context, suggested tests, and an explanatory response generated by an AI service with optional retrieval augmentation.
+
+Existing systems typically suffer from one or more of the following shortcomings: (i) they provide isolated model predictions without connecting them to actionable care steps; (ii) they use a single fixed backbone without systematic comparison across medical imaging modalities; (iii) they lack confidence governance, surfacing overconfident outputs to users without appropriate disclaimers. MedAI is designed to address all three gaps simultaneously.
+
+\section{Project Objectives}
+
+The primary objectives of MedAI are:
+\begin{itemize}
+    \item to build a role-aware full-stack healthcare platform for patient, doctor, and admin users with 27 protected routes across three role groups;
+    \item to implement a systematic multi-architecture comparison (ResNet50, DenseNet121, EfficientNet) across four MedMNIST modalities and select the best-performing model per modality for production deployment;
+    \item to build a clear separation between general chat, document extraction, and clinical image inference to reduce unsafe task conflation;
+    \item to design an application-level response that connects prediction output to specialty routing, test suggestions, and next-step guidance;
+    \item to integrate RAG with Chroma and FAISS vector databases for grounded medical explanations;
+    \item to support multiple LLM providers (Gemini, OpenAI, HuggingFace, Ollama) through a provider-agnostic AI service layer.
+\end{itemize}
+
+\section{Scope of the Work}
+
+This project covers frontend workflow design, backend API orchestration, model training and integration, and user-facing safety framing. It focuses on AI-assisted preliminary assessment and care guidance, not definitive diagnosis. The platform architecture is intentionally modular to support future model upgrades and expanded clinical validation. The scope includes:
+\begin{itemize}
+    \item a FastAPI~0.109.0 backend with MongoDB (Motor) and Redis supporting 14 router modules;
+    \item a React~18 + Vite~5 frontend with role-aware lazy-loaded routing across 27 protected routes;
+    \item training and evaluation of ResNet50, DenseNet121, and EfficientNet on four MedMNIST modalities with best-model selection per modality;
+    \item a medical image pipeline (\texttt{ImageDiagnosisService}) with modality normalisation, EfficientNet inference, and structured response assembly;
+    \item a RAG service with Chroma (persistent) and FAISS (in-memory) vector databases using \texttt{all-MiniLM-L6-v2} embeddings;
+    \item a provider-agnostic AI service supporting Gemini (\texttt{gemini-2.5-flash}), OpenAI, HuggingFace, and Ollama.
+\end{itemize}
+
+\section{System at a Glance}
+
+Table~\ref{tab:system_glance} summarises the key technical characteristics of the MedAI platform as built and evaluated in this project.
+
+\begin{table}[H]
+\centering
+\caption{MedAI System at a Glance}
+\label{tab:system_glance}
+\begin{tabular}{|p{0.30\linewidth}|p{0.60\linewidth}|}
+\hline
+\textbf{Aspect} & \textbf{Detail} \\
+\hline
+Backend framework    & FastAPI 0.109.0, Python 3.11 \\
+Frontend framework   & React 18.3.1 + Vite 5.1.4 \\
+Database             & MongoDB (Motor async), Redis \\
+Authentication       & JWT HS256, Google OAuth, bcrypt \\
+Router modules       & 14 (auth, chat, health, medicine, admin, doctor, lab\_test, product, prescription, analysis, order, consultations, diagnose, diagnosis) \\
+Protected routes     & 27 (14 patient, 7 doctor, 6 admin) \\
+ML training backbones & ResNet50, DenseNet121, EfficientNet \\
+ML inference backbone & EfficientNet \\
+MedMNIST modalities  & DermaMNIST, ChestMNIST, OCTMNIST, OrganSMNIST \\
+Best model (all modalities) & EfficientNet (avg. accuracy 0.8049) \\
+AI providers         & Gemini (gemini-2.5-flash), OpenAI, HuggingFace, Ollama \\
+RAG databases        & Chroma (persistent), FAISS (in-memory) \\
+Embeddings           & all-MiniLM-L6-v2 (sentence-transformers) \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Organisation of the Report}
+
+Chapter~2 presents the motivation behind the project. Chapter~3 surveys related literature on medical AI, image classification, and RAG systems. Chapter~4 describes the system design and methodology. Chapter~5 details the implementation. Chapter~6 lists the hardware and software tools used. Chapter~7 presents results and discussion. Chapter~8 concludes the report and outlines future work.

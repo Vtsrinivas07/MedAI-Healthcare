@@ -12,13 +12,19 @@ class RedisClient:
         self.client: Optional[redis.Redis] = None
     
     async def connect(self):
-        """Connect to Redis"""
-        self.client = await redis.from_url(
-            self.redis_url,
-            encoding="utf-8",
-            decode_responses=True
-        )
-        return self.client
+        """Connect to Redis — silently disabled if Redis is unavailable."""
+        try:
+            client = await redis.from_url(
+                self.redis_url,
+                encoding="utf-8",
+                decode_responses=True,
+                socket_connect_timeout=2,
+            )
+            await client.ping()
+            self.client = client
+            return self.client
+        except Exception:
+            self.client = None
     
     async def disconnect(self):
         """Close Redis connection"""

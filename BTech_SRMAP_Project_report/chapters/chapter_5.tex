@@ -1,0 +1,190 @@
+
+\chapter{Implementation}
+
+\section{Frontend Implementation}
+
+The user interface is built with React~18.3.1 and Vite~5.1.4 and includes role-based routes for patient, doctor, and admin users. The application uses lazy loading (\texttt{React.lazy} + \texttt{Suspense}) for all pages except the authentication flow (Login, Register, AuthSuccess), which are eagerly loaded as first-touch pages. The frontend uses \texttt{axios}~1.6.7 for HTTP requests with automatic JWT token injection and centralised error handling through axios interceptors. Contextual providers for authentication (\texttt{AuthContext}) and theme management (\texttt{ThemeContext}) are wrapped at the application root.
+
+\subsection{Patient Interface}
+
+The chatbot page (\texttt{/chatbot}) is implemented as the central interaction surface and supports text message input, image upload for diagnosis, PDF and document upload, and prescription upload and extraction. The diagnosis card UI renders structured model outputs including confidence score, specialist recommendation, and care action buttons.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5in]{img/Chatbot}
+    \caption[MedAI chatbot interface.]{MedAI chatbot interface: the central patient interaction surface supporting text, image, and document input with AI-assisted diagnosis card rendering.\label{fig:ui_chatbot}}
+\end{figure}
+
+Patient routes also include:
+\begin{itemize}
+    \item \texttt{/health-tracking}: vital signs monitoring (blood pressure, blood sugar, weight, temperature, heart rate, SpO2) with Recharts trend visualisation;
+    \item \texttt{/medicines}: medicine reminder schedule with adherence tracking and refill notifications;
+    \item \texttt{/pharmacy}: product categories with e-commerce functionality;
+    \item \texttt{/lab-tests} and \texttt{/my-lab-tests}: test categories, body system filters, and booking;
+    \item \texttt{/scan-medicines}: medicine barcode/label scanning.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5in]{img/Health_Tracking}
+    \caption[Health tracking page (\texttt{/health-tracking}).]{Health tracking page (\texttt{/health-tracking}): vital signs entry and Recharts trend visualisation for blood pressure, blood sugar, weight, temperature, heart rate, and SpO2.\label{fig:ui_health}}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5in]{img/Medicine_Remainder}
+    \caption[Medicine reminder page (\texttt{/medicines}).]{Medicine reminder page (\texttt{/medicines}): scheduled dose tracking with adherence monitoring and refill notifications.\label{fig:ui_medicine}}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5in]{img/Pharmacy}
+    \caption[Pharmacy page (\texttt{/pharmacy}).]{Pharmacy page (\texttt{/pharmacy}): product category browsing with e-commerce cart and order functionality.\label{fig:ui_pharmacy}}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5in]{img/Lab_Tests}
+    \caption[Lab tests page (\texttt{/lab-tests}).]{Lab tests page (\texttt{/lab-tests}): test category listing with body system filters and online booking support.\label{fig:ui_labtests}}
+\end{figure}
+
+\subsection{Doctor Interface}
+
+Doctor routes include a dashboard (\texttt{/doctor/dashboard}) with patient statistics, a patient list (\texttt{/doctor/patients}) with prescription history, consultation management (\texttt{/doctor/consultations}), appointment scheduling (\texttt{/doctor/appointments}), and prescription creation (\texttt{/doctor/prescriptions}). These routes are protected with \texttt{allowedRoles=['doctor','admin']} in the \texttt{ProtectedRoute} component.
+
+\subsection{Admin Interface}
+
+Admin routes include user management (\texttt{/admin/users}), role assignment (\texttt{/admin/roles}), analytics dashboards (\texttt{/admin/analytics}), platform settings (\texttt{/admin/settings}), and doctor onboarding (\texttt{/admin/create-doctor}).
+
+\section{Backend Implementation}
+
+The backend is implemented in FastAPI~0.109.0 with modular route files and service abstractions. The main application (\texttt{backend/main.py}) defines an \texttt{asynccontextmanager} lifespan handler that connects to MongoDB and Redis at startup, initialises the medicine reminder scheduler as a background \texttt{asyncio} task, and registers all middleware. The application loads CORS middleware for local frontend origins and adds \texttt{RateLimitMiddleware} (100 req/min per IP, Redis-backed) and \texttt{error\_handler\_middleware}.
+
+\subsection{Authentication Service}
+
+Authentication uses JWT tokens with HS256 signing (60-minute access token, 30-day refresh token), bcrypt password hashing via \texttt{passlib}, and Google OAuth. The \texttt{verify\_token} dependency is used as an \texttt{HTTPBearer} guard on all protected routes. The \texttt{require\_role} dependency enforces role-based access control.
+
+\subsection{Image Diagnosis Service}
+
+The \texttt{ImageDiagnosisService} (\texttt{backend/services/image\_diagnosis\_service.py}) scans the \texttt{backend/models/weights/} directory at startup. The \texttt{MODALITY\_CONFIG} dictionary maps four modality keys to their weight file paths, default backbone (\texttt{efficientnet\_b0}), image size (224), and disease class lists:
+
+\begin{itemize}
+    \item \texttt{skin} $\to$ \texttt{efficientnet\_skin\_disease.pth} (DermaMNIST, 7 classes)
+    \item \texttt{chest} $\to$ \texttt{efficientnet\_chest\_disease.pth} (ChestMNIST, 14 labels, multi-label)
+    \item \texttt{eye} $\to$ \texttt{efficientnet\_eye\_disease.pth} (OCTMNIST, 4 classes)
+    \item \texttt{brain} $\to$ \texttt{efficientnet\_brain\_disease.pth} (OrganSMNIST, 11 classes)
+\end{itemize}
+
+For each checkpoint found, the service reads stored metadata, reconstructs the EfficientNet architecture with the correct output dimension, loads the state dictionary, moves the model to the available device (CUDA or CPU), and sets it to evaluation mode. Preprocessing uses PIL and torchvision transforms cached by image size. Images are handled from raw bytes, making the service suitable for multipart uploads.
+
+The prediction routine selects the active modality, preprocesses the image, runs the model under \texttt{torch.no\_grad()} context, computes softmax probabilities for single-label tasks or sigmoid probabilities for multi-label tasks, and returns a structured result. The confidence threshold for single-label modalities is 0.6; for the chest multi-label modality, a sigmoid threshold of 0.35 is applied per label.
+
+\subsection{Confidence Normalisation for Multi-Label}
+
+For ChestMNIST multi-label predictions, raw sigmoid probabilities are normalised to improve interpretability:
+\begin{equation}
+c_{\text{display}} = \text{clip}\left(0.10 + 0.85 \cdot \frac{c_{\text{raw}} - p_{\min}}{p_{\max} - p_{\min}},\ 0.10,\ 0.95\right)
+\end{equation}
+where $c_{\text{raw}}$ is the raw sigmoid probability, $p_{\min}$ and $p_{\max}$ are the minimum and maximum probabilities across all 14 labels, and the result is clipped to $[0.10, 0.95]$.
+
+\subsection{Diagnosis Orchestrator}
+
+The \texttt{DiagnosisOrchestratorService} (\texttt{backend/services/diagnosis\_orchestrator.py}) implements a unified decision layer. When an image is uploaded with modality \texttt{basic}, \texttt{normal}, or \texttt{general}, the service auto-detects the best available modality using the priority order: chest $\to$ skin $\to$ eye $\to$ brain. For clinical modalities, it delegates to \texttt{ImageDiagnosisService}, then enriches the result with disease context from \texttt{get\_full\_disease\_context()} and generates an LLM explanation via \texttt{AIService}. The orchestrator distinguishes between basic image mode (general visual description via Gemini vision) and clinical image mode (MedMNIST pipeline), preventing general vision tasks from being confused with diagnosis tasks.
+
+\subsection{AI Service}
+
+The \texttt{AIService} (\texttt{backend/services/ai\_service.py}) supports Gemini (\texttt{gemini-2.5-flash}), OpenAI (\texttt{gpt-3.5-turbo}), HuggingFace (\texttt{Mixtral-8x7B-Instruct-v0.1}), and Ollama (\texttt{llama3}) through a provider-agnostic interface. It exposes simple response generation, image description (\texttt{describe\_image\_basic}), and text extraction from images (\texttt{extract\_text\_from\_image}) using Gemini vision with PIL image resizing (max edge 1280 px). If no valid API key is configured, it returns a structured configuration message rather than throwing an error.
+
+\subsection{RAG Service}
+
+The \texttt{RAGService} (\texttt{backend/services/rag\_service.py}) ingests medical documents from \texttt{backend/medical\_docs/} into Chroma (persistent) and FAISS (in-memory) vector databases. Embeddings are computed lazily on first use using \texttt{HuggingFaceEmbeddings} with \texttt{all-MiniLM-L6-v2} on CPU, protected by an \texttt{asyncio.Lock} to prevent concurrent initialisation. The search method returns the top $k$ documents ranked by semantic similarity to the query.
+
+\section{Model Training and Evaluation}
+
+The training pipeline is implemented in \texttt{medical\_image\_classification.ipynb}. It trains three backbone architectures---ResNet50, DenseNet121, and EfficientNet---on each of the four supported MedMNIST modalities. The notebook is structured in 12 sections: setup, configuration, data pipeline, model architectures, training, evaluation, model export, main training loop (four modality subsections), results summary, visualisations, per-modality evaluation detail, and export.
+
+\subsection{Training Loop}
+
+The \texttt{train\_model()} function records per-epoch train/val loss and accuracy, applies early stopping with patience 3 based on validation accuracy, and saves the best checkpoint by validation accuracy. The checkpoint stores the model state dictionary alongside metadata: \texttt{class\_names}, \texttt{backbone}, \texttt{image\_size}, \texttt{dataset}, \texttt{multi\_label}, \texttt{num\_classes}, \texttt{accuracy}, \texttt{f1\_score}, \texttt{precision}, \texttt{recall}, \texttt{confidence\_threshold} (0.6), and \texttt{training\_date}.
+
+\subsection{Multi-Architecture Comparison}
+
+For each modality, all three architectures are trained under identical conditions (same optimiser, scheduler, augmentation, and early stopping). After training, test-set metrics are computed for each backbone using \texttt{evaluate\_model()}. The best-performing model per modality is saved as the production checkpoint to \texttt{models/weights/} using the naming convention \texttt{<backbone>\_<backend\_key>\_disease.pth} via the \texttt{save\_model()} function and the \texttt{backend\_modality\_map} dictionary.
+
+\subsection{Evaluation Suite}
+
+After all three architectures are trained per modality, the notebook generates:
+\begin{itemize}
+    \item a grouped bar chart comparing ResNet50, DenseNet121, and EfficientNet accuracy across all four modalities;
+    \item an accuracy heatmap (seaborn, YlGnBu colour scale) with three-decimal annotation;
+    \item a pie chart showing the distribution of best-model wins across architectures;
+    \item side-by-side raw-count and row-normalised confusion matrices for each non-multi-label modality;
+    \item full per-class classification reports using \texttt{sklearn.metrics.classification\_report} with \texttt{digits=4}.
+\end{itemize}
+
+These artefacts are exported to \texttt{medmnist\_results.csv} and \texttt{medmnist\_summary.txt}.
+
+\section{Inference and Orchestration Flow}
+
+The deployed inference flow is:
+\begin{enumerate}
+    \item accept user image input through the \texttt{/api/diagnose} or \texttt{/api/diagnosis} endpoint;
+    \item determine the requested modality (or apply auto-detection: chest $\to$ skin $\to$ eye $\to$ brain);
+    \item preprocess the image with modality-appropriate normalisation via cached torchvision transforms;
+    \item run inference with the EfficientNet checkpoint for the selected modality under \texttt{torch. no\_grad()};
+    \item format the prediction result with confidence, top predictions, and threshold status;
+    \item map prediction to doctor specialty and care plan using \texttt{get\_full\_disease\_context()} from \texttt{disease\_mappings.py};
+    \item retrieve relevant medical knowledge snippets from the RAG service (Chroma/FAISS);
+    \item generate a patient-friendly explanation using the AI service (Gemini by default);
+    \item return structured JSON with care modules including specialist routing, suggested tests, treatment context, module routes, and disclaimer.
+\end{enumerate}
+
+\section{Database Schema}
+
+MongoDB collections include:
+\begin{itemize}
+    \item \texttt{users}: role-based user records with authentication fields (hashed password, Google OAuth ID, role);
+    \item \texttt{chat\_sessions}: message arrays with session metadata and timestamps;
+    \item \texttt{health\_logs}: vital signs (blood pressure, blood sugar, weight, temperature, heart rate, SpO2), symptoms, notes, and mood;
+    \item \texttt{prescriptions}: medicine arrays with dosage, frequency, and duration;
+    \item \texttt{lab\_test\_bookings}: test definitions and booking status;
+    \item \texttt{orders}: pharmacy order records with product and quantity;
+    \item \texttt{ai\_diagnosis\_history}: image predictions with modality, confidence, and metadata.
+\end{itemize}
+
+\section{Health Analytics and Supporting Services}
+
+\subsection{Health Analytics Service}
+
+The \texttt{HealthAnalyticsService} (\texttt{backend/services/health\_analytics.py}) evaluates health log entries stored in MongoDB over time to produce trend summaries. Users can create, update, retrieve, and delete health log entries containing vital signs (blood pressure, blood sugar, weight, temperature, heart rate, SpO2), symptoms, mood, and free-text notes. The analytics service aggregates these entries to identify trends, flag abnormal readings, and generate summary statistics that are displayed on the \texttt{/health-tracking} frontend page using Recharts visualisations.
+
+\subsection{Medicine Reminder Scheduler}
+
+The \texttt{ReminderScheduler} (\texttt{backend/services/reminder\_scheduler.py}) runs as a background \texttt{asyncio} task started during the FastAPI lifespan handler. It periodically checks the \texttt{prescriptions} collection for upcoming medicine doses and dispatches reminder notifications. The scheduler is started with \texttt{asyncio.create\_task(reminder\_scheduler.start())} and stopped gracefully during shutdown via \texttt{reminder\_scheduler.stop()}.
+
+\subsection{Document Extraction Service}
+
+The \texttt{DocumentExtractService} (\texttt{backend/services/document\_extract.py}) handles OCR and text extraction from uploaded documents such as lab reports, prescriptions, and discharge notes. When a user uploads a PDF or image document through the chatbot, the service uses Gemini vision (\texttt{extract\_text\_from\_image}) to perform OCR-like extraction. The extracted text is then passed to the AI service as context for generating a structured response, enabling the chatbot to answer questions about the document content.
+
+\section{Security and Reliability}
+
+\subsection{Authentication and Authorisation}
+
+All protected API endpoints require a valid JWT bearer token. The \texttt{verify\_token} FastAPI dependency validates the token signature (HS256), checks expiry, and extracts the user identity. The \texttt{require\_role} dependency further restricts access based on the user's role field. This two-layer guard ensures that patient data is not accessible to unauthenticated users and that administrative endpoints are not reachable by patient-role accounts.
+
+Google OAuth is supported as an alternative authentication path. The \texttt{/api/auth/ google} endpoint accepts a Google ID token, verifies it against the Google OAuth2 API, and either creates a new user record or returns an existing one, issuing a platform JWT in response.
+
+\subsection{Rate Limiting}
+
+The \texttt{RateLimitMiddleware} uses Redis to maintain a per-IP request counter with a 60-second sliding window. Requests exceeding 100 per minute from a single IP receive a \texttt{429 Too Many Requests} response. This protects AI endpoints (which invoke external LLM APIs) from accidental overuse and mitigates basic abuse patterns.
+
+\subsection{Error Handling}
+
+The \texttt{error\_handler\_middleware} catches all unhandled exceptions raised during request processing and returns a consistent JSON payload with \texttt{status}, \texttt{message}, and \texttt{detail} fields. This prevents raw Python tracebacks from reaching the client and ensures that the frontend can handle all error states uniformly through the axios error interceptor.
+
+\subsection{Operational Robustness}
+
+The backend startup sequence is resilient to partial service failures. If MongoDB or Redis is unavailable at startup, the lifespan handler logs a warning and continues rather than crashing. This allows the application to start in a degraded state and recover when services become available. The image diagnosis service similarly handles missing weight files gracefully: if a modality checkpoint is absent, that modality is simply not registered, and the service continues with the available modalities.
+
+
+

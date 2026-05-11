@@ -35,7 +35,11 @@ class ReminderScheduler:
     
     async def _check_and_send_reminders(self):
         """Check for due reminders and send notifications"""
-        db = get_database()
+        # Silently skip if DB not connected yet
+        try:
+            db = get_database()
+        except RuntimeError:
+            return
         now = datetime.utcnow()
         current_time = now.time()
         

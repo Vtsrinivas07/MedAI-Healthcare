@@ -1,0 +1,76 @@
+
+\chapter{Conclusion and Future Work}
+
+\section{Conclusion}
+
+MedAI demonstrates how a modern web application can combine healthcare workflows, conversational AI, medical image recognition, and role-based user experience functionalities into a single consistent and coherent platform. The project is not simply a chat app with an image upload field. It is a layered system that treats diagnosis, support, scheduling, tracking, and administration as complementary components of a broader patient care experience.
+
+The MedMNIST integration is the central technical contribution of this work. By training and evaluating three backbone architectures---ResNet50, DenseNet121, and EfficientNet---on four MedMNIST modalities (DermaMNIST, ChestMNIST, OCTMNIST, OrganSMNIST) under identical conditions in \texttt{medical\_image\_classification.ipynb}, and selecting the best-performing model per modality for production deployment, the system replaces ad hoc model selection with a systematic, evidence-based approach. EfficientNet achieves the best performance across all four modalities, with test accuracies of 0.7791 (skin), 0.7685 (chest), 0.8610 (OCT), and 0.8109 (organ-S), and an average accuracy of 0.8049. The production service deploys the winning checkpoints as EfficientNet inference models via \texttt{ImageDiagnosisService}.
+
+From a software engineering perspective, the project shows careful separation of concerns. The FastAPI~0.109.0 backend centralises resource management and service orchestration through 14 modular router modules. The React~18 + Vite~5 frontend uses lazy-loaded, role-aware routing across 27 protected routes. The AI layer abstracts over four providers (Gemini, OpenAI, HuggingFace, Ollama) and RAG retrieval via Chroma and FAISS. The image diagnosis service manages model loading, modality normalisation, and preprocessing. Together, these choices create a system that is practical, extensible, and easier to operate than an ad hoc prototype.
+
+From an applied AI perspective, MedAI illustrates an important principle: model output alone is not enough. Users need context, explanation, thresholds, and next steps. The value of the system comes from connecting medical image classification to real application behaviour such as specialist mapping, test suggestions, prescriptions, pharmacy support, and reminders. That connection is what turns a model demo into a usable healthcare product.
+
+\section{Key Contributions}
+
+The key contributions of this project are summarised in Table~\ref{tab:contributions}.
+
+\begin{table}[H]
+\centering
+\caption{Summary of Key Contributions}
+\label{tab:contributions}
+\begin{tabular}{|c|p{0.30\linewidth}|p{0.50\linewidth}|}
+\hline
+\textbf{\#} & \textbf{Contribution} & \textbf{Detail} \\
+\hline
+1 & Full-stack healthcare platform & FastAPI + React~18 + MongoDB + Redis; 14 routers, 27 protected routes, 3 role groups \\
+2 & Multi-architecture MedMNIST pipeline & ResNet50, DenseNet121, EfficientNet trained on 4 modalities; best-model selection per modality \\
+3 & Structured clinical response design & Prediction $\to$ specialist routing, tests, treatment, disclaimers via \texttt{get\_full\_disease\_context()} \\
+4 & Separation of inference pathways & General chat, document OCR, and clinical image inference kept as distinct service paths \\
+5 & Provider-agnostic AI + RAG layer & Gemini, OpenAI, HuggingFace, Ollama; Chroma + FAISS RAG with \texttt{all-MiniLM-L6-v2} \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Limitations}
+
+The system has clear limitations that should be acknowledged:
+\begin{itemize}
+    \item it is an AI-assisted platform rather than a clinically certified diagnostic product; outputs should not be used as a substitute for professional medical advice;
+    \item the image diagnosis pipeline currently covers four MedMNIST modalities (DermaMNIST, ChestMNIST, OCTMNIST, OrganSMNIST); extending to additional modalities requires retraining;
+    \item the production service uses EfficientNet for inference while training uses EfficientNet; a future improvement would align the training and inference architectures;
+    \item AI explanations depend on the selected provider and the quality of the prompt or retrieved knowledge; Gemini API key must be configured for full functionality;
+    \item the system depends on external services (MongoDB, Redis, AI provider) that must be properly configured for full functionality;
+    \item the monorepo structure is practical at the current scale but may need to be split for larger production deployments.
+\end{itemize}
+
+\section{Future Work}
+
+Several extensions would make MedAI stronger.
+
+\subsection{Model and Evaluation Improvements}
+\begin{itemize}
+    \item Align the training and inference architectures by deploying EfficientNet in the production service, or retrain with EfficientNet for a consistent pipeline.
+    \item Expand the trained modality set beyond the current four to include PathMNIST, PneumoniaMNIST, RetinaMNIST, BloodMNIST, TissueMNIST, BreastMNIST, OrganAMNIST, and OrganCMNIST.
+    \item Evaluate Vision Transformers (ViT)~\cite{vit}, Swin Transformers, or lightweight mobile architectures as alternative backbones.
+    \item Add explainability overlays such as Grad-CAM saliency maps~\cite{gradcam} for image predictions.
+    \item Introduce uncertainty calibration using temperature scaling or Platt scaling.
+    \item Add a clinician review mode with auditable decision logs and case feedback loops.
+\end{itemize}
+
+\subsection{System and Platform Improvements}
+\begin{itemize}
+    \item Add broader frontend feedback around confidence and modality selection, allowing users to see why a particular modality was chosen and what alternative modes are available.
+    \item Strengthen clinical workflow integration with telemedicine handoff, follow-up task management, and secure export of summary reports.
+    \item Implement end-to-end encryption and audit logging for production deployments in regulated environments.
+    \item Add a formal evaluation suite with unit tests for modality normalisation, integration tests for model loading, and end-to-end tests for the diagnosis route.
+    \item Upgrade the RAG service with multi-hop retrieval and re-ranking for more accurate medical knowledge grounding.
+\end{itemize}
+
+\subsection{AI and Knowledge Improvements}
+\begin{itemize}
+    \item Integrate the chat and diagnosis subsystems more tightly so that follow-up questions in chat are explicitly grounded in the diagnosis assessment and retrieved medical references.
+    \item Explore fine-tuned medical LLMs (such as Med-PaLM or BioMedLM) as alternative AI service providers for improved clinical accuracy.
+    \item Develop a richer explanation layer that distinguishes between evidence-backed and heuristic suggestions.
+    \item Upgrade the Gemini model to newer versions as they become available, leveraging improved vision and reasoning capabilities.
+\end{itemize}

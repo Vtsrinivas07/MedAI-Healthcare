@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import ReactMarkdown from 'react-markdown';
 import {
   Bot,
   Lock,
@@ -18,6 +19,7 @@ import {
   Clock,
   ChevronLeft,
   Trash2,
+  X,
   FileText,
   Sparkles,
 } from 'lucide-react';
@@ -362,7 +364,7 @@ function ParsedContent({ text }) {
   );
 }
 
-function MessageBubble({ message }) {
+function MessageBubble({ message, userProfile }) {
   const [actionStatus, setActionStatus] = useState('');
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [selectedDoctorIdx, setSelectedDoctorIdx] = useState(0);
@@ -459,7 +461,19 @@ function MessageBubble({ message }) {
         return;
       }
 
-      const meds = diagnosis?.carePlan?.pharmacy_medicines || [];
+      // pharmacy_medicines is an array of strings from the care plan
+      // treatment.medications may contain description strings — extract short names only
+      let meds = [];
+      if (diagnosis?.carePlan?.pharmacy_medicines?.length) {
+        meds = diagnosis.carePlan.pharmacy_medicines
+          .map(m => (typeof m === 'string' ? m : m?.name || '').trim())
+          .filter(m => m && m.length < 80);
+      } else {
+        meds = (diagnosis?.treatment?.medications || [])
+          .map(m => (typeof m === 'string' ? m : m?.name || '').trim())
+          .filter(m => m && m.length < 60 && !m.startsWith('⚠️') && !m.toLowerCase().startsWith('no ') && !m.toLowerCase().startsWith('use ') && !m.toLowerCase().startsWith('avoid ') && !m.toLowerCase().startsWith('medication depends'));
+      }
+
       if (!meds.length) {
         setActionStatus('No medicines available to create reminders.');
         return;
@@ -467,7 +481,7 @@ function MessageBubble({ message }) {
 
       const medicines = meds.slice(0, 5).map((med) => ({
         name: med,
-        dosage: 'As advised by clinician',
+        dosage: 'As prescribed',
         frequency: 'twice daily',
         duration: '7 days',
         instructions: 'Auto-added from MedAI chatbot care plan.',
@@ -483,9 +497,14 @@ function MessageBubble({ message }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.success === false) {
-        throw new Error(data?.detail || data?.message || 'Failed to add reminders');
+        const errMsg = typeof data?.detail === 'string'
+          ? data.detail
+          : Array.isArray(data?.detail)
+            ? data.detail.map(d => d?.msg || String(d)).join('; ')
+            : data?.message || 'Failed to add reminders';
+        throw new Error(errMsg);
       }
-      setActionStatus(data?.message || 'Medicine reminders added.');
+      setActionStatus(data?.message || `${medicines.length} medicine reminder(s) added.`);
     } catch (err) {
       setActionStatus(err?.message || 'Could not add reminders.');
     }
@@ -749,7 +768,12 @@ function MessageBubble({ message }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data?.success === false) {
-      throw new Error(data?.detail || data?.message || 'Appointment failed');
+      const errMsg = typeof data?.detail === 'string'
+        ? data.detail
+        : Array.isArray(data?.detail)
+          ? data.detail.map(d => d?.msg || String(d)).join('; ')
+          : data?.message || 'Appointment failed';
+      throw new Error(errMsg);
     }
     return 'Appointment created';
   };
@@ -757,11 +781,25 @@ function MessageBubble({ message }) {
   const createReminderRequest = async (diagnosis) => {
     const token = localStorage.getItem('authToken');
     if (!token) throw new Error('Login required for reminders.');
-    const meds = diagnosis?.carePlan?.pharmacy_medicines || [];
-    if (!meds.length) throw new Error('No medicines for reminders.');
+
+    // pharmacy_medicines is an array of strings from the care plan
+    // treatment.medications may contain description strings — extract short names only
+    let meds = [];
+    if (diagnosis?.carePlan?.pharmacy_medicines?.length) {
+      meds = diagnosis.carePlan.pharmacy_medicines
+        .map(m => (typeof m === 'string' ? m : m?.name || '').trim())
+        .filter(m => m && m.length < 80); // skip long description strings
+    } else {
+      meds = (diagnosis?.treatment?.medications || [])
+        .map(m => (typeof m === 'string' ? m : m?.name || '').trim())
+        .filter(m => m && m.length < 60 && !m.startsWith('⚠️') && !m.toLowerCase().startsWith('no ') && !m.toLowerCase().startsWith('use ') && !m.toLowerCase().startsWith('avoid ') && !m.toLowerCase().startsWith('medication depends'));
+    }
+
+    if (!meds.length) throw new Error('No medicines available for reminders.');
+
     const medicines = meds.slice(0, 5).map((med) => ({
       name: med,
-      dosage: 'As advised by clinician',
+      dosage: 'As prescribed',
       frequency: 'twice daily',
       duration: '7 days',
       instructions: 'Auto-added from MedAI chatbot care plan.',
@@ -776,9 +814,14 @@ function MessageBubble({ message }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data?.success === false) {
-      throw new Error(data?.detail || data?.message || 'Reminder creation failed');
+      const errMsg = typeof data?.detail === 'string'
+        ? data.detail
+        : Array.isArray(data?.detail)
+          ? data.detail.map(d => d?.msg || String(d)).join('; ')
+          : data?.message || 'Reminder creation failed';
+      throw new Error(errMsg);
     }
-    return data?.message || 'Reminders added';
+    return data?.message || `${medicines.length} reminder(s) added`;
   };
 
   const createLabRequest = async (diagnosis) => {
@@ -797,9 +840,9 @@ function MessageBubble({ message }) {
         return null;
       }
     })();
-    const address = labAddress || user?.location || '';
-    const phone = labPhone || user?.mobile || '';
-    if (!address || !phone) throw new Error('Lab address/phone missing.');
+    const address = labAddress || userProfile?.location || user?.location || 'To be confirmed';
+    const phone = labPhone || userProfile?.mobile || user?.mobile || 'To be confirmed';
+    // Don't block — proceed with placeholder values if address/phone not set
 
     const matchedTests = [];
     for (const testName of tests) {
@@ -837,9 +880,14 @@ function MessageBubble({ message }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data?.success === false) {
-      throw new Error(data?.detail || data?.message || 'Lab booking failed');
+      const errMsg = typeof data?.detail === 'string'
+        ? data.detail
+        : Array.isArray(data?.detail)
+          ? data.detail.map(d => d?.msg || String(d)).join('; ')
+          : data?.message || 'Lab booking failed';
+      throw new Error(errMsg);
     }
-    return 'Lab tests booked';
+    return `${matchedTests.length} lab test(s) booked`;
   };
 
   const createPharmacyRequest = async (diagnosis) => {
@@ -853,14 +901,26 @@ function MessageBubble({ message }) {
         return null;
       }
     })();
-    const items = selectedPharmacyItems.length
-      ? selectedPharmacyItems
-      : (diagnosis?.carePlan?.pharmacy_medicines || []).slice(0, 4).map((name, idx) => ({ key: `${name}-${idx}`, name, quantity: 1 }));
-    if (!items.length) throw new Error('No pharmacy items available.');
+
+    // Build items list — ensure names are plain strings
+    let rawMeds = [];
+    if (selectedPharmacyItems.length) {
+      rawMeds = selectedPharmacyItems;
+    } else {
+      const medList = diagnosis?.carePlan?.pharmacy_medicines || [];
+      rawMeds = medList.slice(0, 4).map((m, idx) => {
+        const name = (typeof m === 'string' ? m : m?.name || '').trim();
+        return { key: `${name}-${idx}`, name, quantity: 1 };
+      }).filter(item => item.name && item.name.length < 80);
+    }
+
+    if (!rawMeds.length) throw new Error('No pharmacy items available.');
 
     const orderItems = [];
-    for (const med of items) {
-      const res = await fetch(`${API_URL}/api/products?search=${encodeURIComponent(med.name)}&limit=1`, {
+    for (const med of rawMeds) {
+      const medName = typeof med === 'string' ? med : (med?.name || '');
+      if (!medName) continue;
+      const res = await fetch(`${API_URL}/api/products?search=${encodeURIComponent(medName)}&limit=1`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => ({}));
@@ -874,29 +934,25 @@ function MessageBubble({ message }) {
         });
       } else {
         orderItems.push({
-          product_id: `custom-${med.name}`,
-          product_name: med.name,
+          product_id: `custom-${medName}`,
+          product_name: medName,
           quantity: med.quantity || 1,
           price: 0,
         });
       }
     }
 
-    const addr = pharmacyForm.address || user?.location || '';
-    const city = pharmacyForm.city || 'NA';
-    const pincode = pharmacyForm.pincode || '000000';
-    const phone = pharmacyForm.phone || user?.mobile || '';
-    if (!addr || !phone) throw new Error('Pharmacy address/phone missing.');
+    if (!orderItems.length) throw new Error('No valid pharmacy items to order.');
+
+    const addr = pharmacyForm.address || userProfile?.location || user?.location || 'To be confirmed';
+    const city = pharmacyForm.city || userProfile?.city || 'NA';
+    const pincode = pharmacyForm.pincode || userProfile?.pincode || '000000';
+    const phone = pharmacyForm.phone || userProfile?.mobile || user?.mobile || 'To be confirmed';
 
     const payload = {
       items: orderItems,
       total_amount: orderItems.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0),
-      shipping_address: {
-        address: addr,
-        city,
-        pincode,
-        phone,
-      },
+      shipping_address: { address: addr, city, pincode, phone },
       payment_method: 'cod',
       requires_prescription: false,
       status: 'pending',
@@ -911,9 +967,14 @@ function MessageBubble({ message }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data?.success === false) {
-      throw new Error(data?.detail || data?.message || 'Pharmacy draft failed');
+      const errMsg = typeof data?.detail === 'string'
+        ? data.detail
+        : Array.isArray(data?.detail)
+          ? data.detail.map(d => d?.msg || String(d)).join('; ')
+          : data?.message || 'Pharmacy draft failed';
+      throw new Error(errMsg);
     }
-    return data?.order_number ? `Pharmacy draft ${data.order_number}` : 'Pharmacy draft created';
+    return data?.order_number ? `Order ${data.order_number} created` : 'Pharmacy draft created';
   };
 
   const handleCreateAllActions = async (diagnosis) => {
@@ -1045,7 +1106,15 @@ function MessageBubble({ message }) {
 
               <div className="rounded-xl bg-sidebar border border-sidebar-border p-3">
                 <p className="text-xs uppercase tracking-wide text-muted mb-2">Explanation</p>
-                <p className="text-sm leading-relaxed text-white whitespace-pre-line">{diagnosis.explanation}</p>
+                <div className="text-sm leading-relaxed text-white prose prose-invert prose-sm max-w-none
+                  [&>h1]:text-base [&>h1]:font-bold [&>h1]:mt-3 [&>h1]:mb-1
+                  [&>h2]:text-sm [&>h2]:font-bold [&>h2]:mt-3 [&>h2]:mb-1
+                  [&>h3]:text-sm [&>h3]:font-semibold [&>h3]:mt-2 [&>h3]:mb-1
+                  [&>p]:mb-2 [&>ul]:mb-2 [&>ul]:pl-4 [&>ul>li]:list-disc [&>ul>li]:mb-0.5
+                  [&>ol]:mb-2 [&>ol]:pl-4 [&>ol>li]:list-decimal [&>ol>li]:mb-0.5
+                  [&>strong]:text-cyan-300 [&>p>strong]:text-cyan-300">
+                  <ReactMarkdown>{diagnosis.explanation}</ReactMarkdown>
+                </div>
               </div>
 
               {diagnosis.carePlan && (
@@ -1054,10 +1123,15 @@ function MessageBubble({ message }) {
                     <div className="rounded-xl bg-sidebar border border-sidebar-border p-3">
                       <p className="text-xs uppercase tracking-wide text-muted mb-2">MedAI Doctor Suggestions</p>
                       <ul className="space-y-2 text-sm text-white">
-                        {(diagnosis.carePlan.doctor_suggestions || []).slice(0, 4).map((doctor, idx) => (
+                        {(diagnosis.carePlan.doctor_suggestions || []).slice(0, 6).map((doctor, idx) => (
                           <li key={`${doctor.name || 'doctor'}-${idx}`} className="border-b border-sidebar-border/40 pb-2 last:border-none last:pb-0">
-                            <p className="font-semibold">{doctor.name}</p>
-                            <p className="text-muted text-xs">{doctor.specialty} - {doctor.role}</p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-semibold">{doctor.name}</p>
+                            </div>
+                            <p className="text-muted text-xs">{doctor.specialty}</p>
+                            {doctor.consultation_fee && (
+                              <p className="text-cyan-400 text-xs">₹{doctor.consultation_fee} per visit</p>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -1117,84 +1191,6 @@ function MessageBubble({ message }) {
                       <p className="text-sm text-white">{diagnosis.carePlan.health_tracking?.note || 'Assessment tracked.'}</p>
                       <p className="text-xs text-muted mt-2">Module: {diagnosis.carePlan.health_tracking?.module || '/health-tracking'}</p>
                     </div>
-                  </div>
-
-                  <div className="rounded-xl bg-sidebar border border-sidebar-border p-3">
-                    <p className="text-xs uppercase tracking-wide text-muted mb-2">Chatbot Quick Actions</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCreateAllActions(diagnosis)}
-                        disabled={createAllLoading}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-700 hover:to-indigo-700 transition-colors disabled:opacity-50"
-                      >
-                        {createAllLoading ? 'Creating All...' : 'Create All Care Actions'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionStatus('');
-                          handleBookAppointment(diagnosis);
-                        }}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-primary text-white hover:bg-blue-600 transition-colors"
-                      >
-                        Book Appointment
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddReminders(diagnosis)}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-blue-500/20 border border-blue-400/40 text-blue-200 hover:bg-blue-500/30 transition-colors"
-                      >
-                        Add Medicine Reminders
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionStatus('');
-                          handleOpenLabBooking(diagnosis);
-                        }}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 transition-colors"
-                      >
-                        Book Lab Tests
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionStatus('');
-                          handleOpenPharmacyDraft(diagnosis);
-                        }}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 transition-colors"
-                      >
-                        Create Pharmacy Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openModule('/health-tracking')}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-green-500/20 border border-green-400/40 text-green-200 hover:bg-green-500/30 transition-colors"
-                      >
-                        Health Tracking
-                      </button>
-                    </div>
-                    {createAllProgress.length > 0 && (
-                      <div className="mt-3 rounded-lg border border-sidebar-border bg-sidebar-hover p-2.5">
-                        <p className="text-[11px] uppercase tracking-wide text-muted mb-2">Create All Progress</p>
-                        <div className="space-y-1.5">
-                          {createAllProgress.map((item, idx) => (
-                            <div key={`${item.step}-${idx}`} className="flex items-start gap-2 text-xs">
-                              <span className="mt-0.5">
-                                {item.state === 'running' ? '⏳' : item.state === 'success' ? '✅' : '⚠️'}
-                              </span>
-                              <span className="text-white">
-                                {item.step}: <span className="text-muted">{item.detail}</span>
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {actionStatus && (
-                      <p className="text-xs text-cyan-200 mt-2 whitespace-pre-line">{actionStatus}</p>
-                    )}
                   </div>
 
                   {showLabBookingModal && (
@@ -1388,8 +1384,10 @@ function MessageBubble({ message }) {
                               onChange={() => setSelectedDoctorIdx(idx)}
                             />
                             <span>
-                              {doctor.name} - {doctor.specialty}
-                              <span className="block text-xs text-muted">{doctor.role}</span>
+                              <span className="flex items-center gap-1.5 flex-wrap">
+                                {doctor.name}
+                              </span>
+                              <span className="block text-xs text-muted">{doctor.specialty}{doctor.consultation_fee ? ` · ₹${doctor.consultation_fee}` : ''}</span>
                             </span>
                           </label>
                         ))}
@@ -1438,9 +1436,6 @@ function MessageBubble({ message }) {
                 </>
               )}
 
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100 whitespace-pre-line">
-                {diagnosis.disclaimer}
-              </div>
             </div>
           </div>
           <p className="text-muted text-[11px] opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1458,24 +1453,77 @@ function MessageBubble({ message }) {
           <div className="flex items-center gap-2 mb-1">
             <p className="text-muted text-xs">You</p>
           </div>
-          {message.pdfPreview && (
-            <div className="w-full rounded-2xl rounded-tr-none overflow-hidden border border-white/20 bg-white/10 shadow-md">
-              <div className="flex items-center gap-2 px-3 py-2 border-b border-white/15 bg-black/20">
-                <FileText className="w-4 h-4 text-red-300 shrink-0" />
-                <span className="text-xs font-medium text-white truncate">{message.pdfName || 'Document.pdf'}</span>
-                <span className="text-[10px] uppercase tracking-wide text-white/70 ml-auto shrink-0">PDF</span>
-              </div>
-              <embed
-                src={`${message.pdfPreview}#toolbar=0&navpanes=0`}
-                type="application/pdf"
-                className="w-full h-[200px] bg-neutral-900"
-                title="PDF attachment preview"
+
+          {/* Image preview in chat bubble */}
+          {message.imagePreview && (
+            <div className="w-full rounded-2xl rounded-tr-none overflow-hidden border border-primary/40 shadow-xl">
+              <img
+                src={message.imagePreview}
+                alt={message.imageName || 'Uploaded image'}
+                className="w-full max-h-[280px] object-cover"
               />
+              {message.imageName && (
+                <div className="px-3 py-2 bg-black/60 flex items-center gap-2">
+                  <Image className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <p className="text-xs text-white truncate">{message.imageName}</p>
+                </div>
+              )}
             </div>
           )}
-          <div className="rounded-2xl rounded-tr-none px-5 py-4 bg-primary text-white shadow-md">
-            <p className="text-base font-medium leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
-          </div>
+
+          {/* PDF preview in chat bubble */}
+          {message.pdfPreview && (
+            <div className="w-full rounded-2xl rounded-tr-none overflow-hidden border border-primary/40 bg-gradient-to-br from-sidebar to-sidebar-hover shadow-xl">
+              <div className="flex items-center gap-3 px-4 py-3 border-b border-primary/30 bg-black/40">
+                <div className="w-8 h-8 rounded-lg bg-red-500/20 flex items-center justify-center">
+                  <FileText className="w-4 h-4 text-red-400" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{message.pdfName || 'Document.pdf'}</p>
+                  <p className="text-[10px] text-muted">PDF Document</p>
+                </div>
+                <span className="text-[10px] uppercase tracking-wider text-primary font-bold px-2 py-1 rounded bg-primary/10">PDF</span>
+              </div>
+              <div className="p-2 bg-neutral-900/50">
+                <embed
+                  src={`${message.pdfPreview}#toolbar=0&navpanes=0`}
+                  type="application/pdf"
+                  className="w-full h-[220px] rounded-lg bg-neutral-900 border border-white/5"
+                  title="PDF attachment preview"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Other file types (doc, txt, etc.) */}
+          {message.fileName && !message.imagePreview && !message.pdfPreview && (
+            <div className="w-full rounded-2xl rounded-tr-none px-4 py-3 bg-sidebar-hover border border-sidebar-border flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                <Paperclip className="w-4 h-4 text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-white truncate">{message.fileName}</p>
+                {message.fileSize && (
+                  <p className="text-[10px] text-muted">{(message.fileSize / 1024).toFixed(1)} KB</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Text bubble — only show if there's actual text content */}
+          {message.content && message.content !== `[Attached: ${message.imageName}]` && message.content !== `[Attached: ${message.pdfName}]` && message.content !== `[Attached: ${message.fileName}]` && (
+            <div className="rounded-2xl rounded-tr-none px-5 py-4 bg-primary text-white shadow-md">
+              <p className="text-base font-medium leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
+            </div>
+          )}
+
+          {/* Show text bubble even for attachment-only messages if content is the fallback label */}
+          {(!message.content || message.content === `[Attached: ${message.imageName || message.pdfName || message.fileName}]`) && !message.imagePreview && !message.pdfPreview && !message.fileName && (
+            <div className="rounded-2xl rounded-tr-none px-5 py-4 bg-primary text-white shadow-md">
+              <p className="text-base font-medium leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
+            </div>
+          )}
+
           <p className="text-muted text-[11px] opacity-0 group-hover:opacity-100 transition-opacity">
             {message.time}
           </p>
@@ -1559,12 +1607,15 @@ function ChatComposer({ onSendMessage, onNewChat }) {
 
   const handleSend = () => {
     if (message.trim() || selectedFile) {
-      onSendMessage(message.trim(), selectedFile, selectedModality, attachIntent);
+      onSendMessage(message.trim(), selectedFile, selectedModality, attachIntent, filePreview);
       setMessage('');
       setSelectedFile(null);
       setFilePreview(null);
       setPdfPreviewUrl(null);
       setAttachIntent('document');
+      // Reset file inputs so the same file can be re-selected
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (imageInputRef.current) imageInputRef.current.value = '';
     }
   };
 
@@ -1579,14 +1630,17 @@ function ChatComposer({ onSendMessage, onNewChat }) {
     const file = e.target.files?.[0];
     if (file) {
       setSelectedFile(file);
-      setAttachIntent('document');
       if (file.type.startsWith('image/')) {
+        // Images → medical diagnosis pipeline (not OCR)
+        setAttachIntent('diagnosis');
         const reader = new FileReader();
         reader.onloadend = () => { setFilePreview(reader.result); };
         reader.readAsDataURL(file);
       } else if (file.type === 'application/pdf') {
+        setAttachIntent('document');
         setFilePreview(null);
       } else {
+        setAttachIntent('document');
         setFilePreview(null);
       }
     }
@@ -1632,23 +1686,29 @@ function ChatComposer({ onSendMessage, onNewChat }) {
         onSendMessage(
           `I've uploaded my prescription. Here's what was extracted:\n\n${summary}\n\nPlease advise me on how to follow this prescription, any precautions, and what lifestyle changes I should make.`,
           null,
-          'skin',
-          'document'
+          'basic',
+          'document',
+          null,
+          { preferChat: true }
         );
       } else {
         onSendMessage(
           `I've uploaded a prescription file. Please help me understand it and advise on medicines and diet.`,
           null,
-          'skin',
-          'document'
+          'basic',
+          'document',
+          null,
+          { preferChat: true }
         );
       }
     } catch (err) {
       onSendMessage(
         `I've uploaded a prescription. Please help me understand it.`,
         null,
-        'skin',
-        'document'
+        'basic',
+        'document',
+        null,
+        { preferChat: true }
       );
     } finally {
       setPrescriptionParsing(false);
@@ -1674,39 +1734,73 @@ function ChatComposer({ onSendMessage, onNewChat }) {
           Analysing prescription with AI...
         </div>
       )}
-      {/* File Preview */}
+      {/* File Preview - Improved UI */}
       {selectedFile && selectedFile.type === 'application/pdf' && pdfPreviewUrl && (
-        <div className="mb-3 rounded-xl border border-sidebar-border bg-sidebar overflow-hidden shadow-lg">
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-sidebar-border bg-sidebar-hover">
-            <FileText className="w-4 h-4 text-red-400 shrink-0" />
-            <span className="text-sm font-medium text-white truncate flex-1">{selectedFile.name}</span>
-            <span className="text-[10px] font-bold text-muted uppercase tracking-wide">PDF</span>
-            <button type="button" onClick={removeFile} className="text-red-400 hover:text-red-300 px-2 text-lg leading-none" aria-label="Remove file">
-              ×
+        <div className="mb-3 rounded-xl border border-primary/30 bg-gradient-to-br from-sidebar to-sidebar-hover overflow-hidden shadow-xl">
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-primary/20 bg-black/30">
+            <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
+              <FileText className="w-5 h-5 text-red-400" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-white truncate">{selectedFile.name}</p>
+              <p className="text-xs text-muted">PDF Document • {(selectedFile.size / 1024).toFixed(1)} KB</p>
+            </div>
+            <button 
+              type="button" 
+              onClick={removeFile} 
+              className="w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 transition-all flex items-center justify-center" 
+              aria-label="Remove file"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
-          <embed
-            src={`${pdfPreviewUrl}#toolbar=0&navpanes=0`}
-            type="application/pdf"
-            className="w-full h-[220px] bg-neutral-900"
-            title="PDF preview"
-          />
+          <div className="p-2 bg-neutral-900/50">
+            <embed
+              src={`${pdfPreviewUrl}#toolbar=0&navpanes=0`}
+              type="application/pdf"
+              className="w-full h-[240px] rounded-lg bg-neutral-900"
+              title="PDF preview"
+            />
+          </div>
         </div>
       )}
       {selectedFile && !(selectedFile.type === 'application/pdf' && pdfPreviewUrl) && (
-        <div className="mb-3 p-3 rounded-lg bg-sidebar-hover border border-sidebar-border flex items-center gap-3">
-          {filePreview ? (
-            <img src={filePreview} alt="Preview" className="w-12 h-12 rounded object-cover" />
-          ) : (
-            <div className="w-12 h-12 rounded bg-primary/10 flex items-center justify-center">
-              <Paperclip className="w-6 h-6 text-primary" />
+        <div className="mb-3 p-4 rounded-xl bg-gradient-to-br from-sidebar to-sidebar-hover border border-primary/30 shadow-lg">
+          <div className="flex items-center gap-4">
+            {filePreview ? (
+              <div className="relative group">
+                <img 
+                  src={filePreview} 
+                  alt="Preview" 
+                  className="w-16 h-16 rounded-lg object-cover border-2 border-primary/30 shadow-md" 
+                />
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center">
+                  <Image className="w-6 h-6 text-white" />
+                </div>
+              </div>
+            ) : (
+              <div className="w-16 h-16 rounded-lg bg-primary/10 border-2 border-primary/30 flex items-center justify-center">
+                <Paperclip className="w-7 h-7 text-primary" />
+              </div>
+            )}
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-sm font-semibold truncate mb-1">{selectedFile.name}</p>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted">{(selectedFile.size / 1024).toFixed(1)} KB</span>
+                <span className="text-xs text-primary">•</span>
+                <span className="text-xs text-primary font-medium">
+                  {attachIntent === 'diagnosis' ? '🩺 Medical Diagnosis' : '📄 Document Upload'}
+                </span>
+              </div>
             </div>
-          )}
-          <div className="flex-1 min-w-0">
-            <p className="text-white text-sm font-medium truncate">{selectedFile.name}</p>
-            <p className="text-muted text-xs">{(selectedFile.size / 1024).toFixed(1)} KB</p>
+            <button 
+              onClick={removeFile} 
+              className="w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 transition-all flex items-center justify-center shrink-0"
+              aria-label="Remove file"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button onClick={removeFile} className="text-red-400 hover:text-red-300 transition-colors">×</button>
         </div>
       )}
 
@@ -1726,25 +1820,18 @@ function ChatComposer({ onSendMessage, onNewChat }) {
           placeholder="Describe your symptoms or ask a question..."
           rows={1}
         />
-        <div className="flex items-center gap-2 pr-3 pb-3 self-end">
+        <div className="flex items-center gap-1 pr-3 pb-3 self-end">
+          {/* Document / Image Upload Button */}
           <input ref={fileInputRef} type="file" onChange={handleFileSelectDoc} className="hidden" accept=".pdf,.doc,.docx,.txt,image/*" />
-          <button onClick={() => fileInputRef.current?.click()} className="p-2 text-muted hover:text-white hover:bg-white/5 rounded-lg transition-colors" title="Upload document (PDF, Word, text, or photo of a report for OCR)">
-            <Paperclip className="w-5 h-5" />
-          </button>
-          <input ref={imageInputRef} type="file" onChange={handleFileSelectImage} className="hidden" accept="image/*" />
-          <button onClick={() => imageInputRef.current?.click()} className="p-2 text-muted hover:text-white hover:bg-white/5 rounded-lg transition-colors" title="Medical image analysis (skin, X-ray, etc.)">
-            <Image className="w-5 h-5" />
-          </button>
-
-          {/* Prescription Upload */}
-          <input ref={prescriptionInputRef} type="file" onChange={handlePrescriptionUpload} className="hidden" accept="image/*,.pdf,.txt" />
-          <button
-            onClick={() => prescriptionInputRef.current?.click()}
-            disabled={prescriptionParsing}
-            className="p-2 text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 rounded-lg transition-colors disabled:opacity-50"
-            title="Upload Prescription (AI will analyse & apply to dashboard)"
+          <button 
+            onClick={() => fileInputRef.current?.click()} 
+            className="group relative p-2.5 text-muted hover:text-white hover:bg-primary/10 rounded-lg transition-all" 
+            title="Upload file — images go to medical diagnosis, PDFs/docs go to AI analysis"
           >
-            <FileText className="w-5 h-5" />
+            <Paperclip className="w-5 h-5" />
+            <span className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+              📎 Image / PDF / Doc
+            </span>
           </button>
 
           <button 
@@ -1757,7 +1844,7 @@ function ChatComposer({ onSendMessage, onNewChat }) {
         </div>
       </div>
       <p className="text-center text-muted text-[10px] mt-2">
-        MedAI can make mistakes. Consider checking important information. &nbsp;|&nbsp; <span className="text-blue-400">📋 = Upload Prescription</span>
+        MedAI can make mistakes. Consider checking important information.
       </p>
     </footer>
   );
@@ -1848,7 +1935,7 @@ function HealthInsightsPanel() {
               <div className="bg-sidebar-hover rounded-xl p-4">
                 <p className="text-white text-sm font-semibold mb-3 flex items-center gap-2">
                   <Droplets className="w-4 h-4 text-blue-400" />
-                  Today's Medicines
+                  Today&apos;s Medicines
                 </p>
                 <div className="space-y-2">
                   {reminders.map((r) => (
@@ -1888,9 +1975,13 @@ function HealthInsightsPanel() {
 export default function Chatbot() {
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [isTyping, setIsTyping] = useState(false);
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(() => {
+    // Restore last session from localStorage on mount
+    return localStorage.getItem('lastChatSessionId') || null;
+  });
   const [conversations, setConversations] = useState([]);
   const [showConversations, setShowConversations] = useState(false);
+  const [userProfile, setUserProfile] = useState(null);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -1901,63 +1992,109 @@ export default function Chatbot() {
     scrollToBottom();
   }, [messages, isTyping]);
 
-  // Fetch conversations on mount
+  // Fetch user profile on mount for pre-populating address/phone in quick actions
   useEffect(() => {
-    fetchConversations();
+    const fetchUserProfile = async () => {
+      try {
+        const token = localStorage.getItem('authToken');
+        if (!token) return;
+        const response = await fetch(`${API_URL}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (response.ok) {
+          const data = await response.json();
+          setUserProfile(data);
+          // Also update localStorage user for backward compatibility
+          localStorage.setItem('user', JSON.stringify(data));
+        }
+      } catch (error) {
+        console.error('Error fetching user profile:', error);
+      }
+    };
+    fetchUserProfile();
   }, []);
 
-  const fetchConversations = async () => {
+  // Fetch conversations on mount and auto-load last session
+  useEffect(() => {
+    const initChat = async () => {
+      await fetchConversations(true); // auto-open sidebar if past conversations exist
+      const lastSessionId = localStorage.getItem('lastChatSessionId');
+      if (lastSessionId) {
+        // Don't close sidebar on mount load — let user see history
+        await loadConversation(lastSessionId, false);
+      }
+    };
+    initChat();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchConversations = useCallback(async (autoOpenIfFound = false) => {
     try {
+      const token = localStorage.getItem('authToken');
+      if (!token) return;
       const response = await fetch(`${API_URL}/api/chat/sessions`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-        }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      
       if (response.ok) {
         const data = await response.json();
-        setConversations(data);
+        const convList = Array.isArray(data) ? data : [];
+        setConversations(convList);
+        // Auto-open sidebar on initial load if there are past conversations
+        if (autoOpenIfFound && convList.length > 0) {
+          setShowConversations(true);
+        }
       }
     } catch (error) {
       console.error('Error fetching conversations:', error);
     }
-  };
+  }, []);
 
-  const loadConversation = async (convSessionId) => {
+  const loadConversation = useCallback(async (convSessionId, closeOnLoad = true) => {
+    if (!convSessionId) return;
     try {
+      const token = localStorage.getItem('authToken');
+      if (!token) return;
       const response = await fetch(`${API_URL}/api/chat/sessions/${convSessionId}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-        }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      
+
       if (response.ok) {
         const session = await response.json();
         setSessionId(convSessionId);
-        
-        // Convert session messages to display format
-        const displayMessages = session.messages.map((msg, idx) => ({
+        localStorage.setItem('lastChatSessionId', convSessionId);
+
+        const displayMessages = (session.messages || []).map((msg, idx) => ({
           id: idx + 1,
           type: msg.role === 'user' ? 'user' : 'assistant',
           content: msg.content,
-          time: new Date(msg.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-          avatar: msg.role === 'user' 
+          time: msg.timestamp
+            ? new Date(msg.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+            : '',
+          avatar: msg.role === 'user'
             ? 'https://lh3.googleusercontent.com/aida-public/AB6AXuBkv4vcFz8KDsmGpfU3pVy6ZJh5z997ZJYeCKNEIQxq99GBj3o1fNlIG-k7gCaYHsnt4tCkKMkSeFcQSFH-8QlGqPhPxvR6n7CAOLGytqvlwvWz8rFeVwXyv-tNlI-QDRfZiOWM_TZB-tQ_xbBy1-jK1PdQ1f4eWsFWyj2tPzJ26751JuMDcwrsp8menuQUoML5AmxqNfT1ezcYhHjAuhY1T5YJbNpAd_aV7iBm0uFkLKTN4MW2rNIyNNKEyBYyGtRE1g37wKgDIzg'
-            : 'https://lh3.googleusercontent.com/aida-public/AB6AXuA94h3IYI8Q6uNTNr6IN9L_pCWz_bAHhfvSVPQxriTMoD3eLnp9OeQrxL3gAUa8QBcgccv4lImUm8UtfbtwsKKufpSaKMkzqMplzUxE_rwtk2kD11mD5WDj-b-8E6Fm7AnIt8cBBhQH31vsJri6dE9uw_OLS1zNINrlzG6bEbGoybuP9qk7B4LDLWGrCCvXyMTlbrNB5M_A4BPaRs5W_W7KPmw4BS1Crvhd5wJ6VRSQvjZP9n_T2_yMGtTox6ZHcWlL5cuulwrkMks'
+            : 'https://lh3.googleusercontent.com/aida-public/AB6AXuA94h3IYI8Q6uNTNr6IN9L_pCWz_bAHhfvSVPQxriTMoD3eLnp9OeQrxL3gAUa8QBcgccv4lImUm8UtfbtwsKKufpSaKMkzqMplzUxE_rwtk2kD11mD5WDj-b-8E6Fm7AnIt8cBBhQH31vsJri6dE9uw_OLS1zNINrlzG6bEbGoybuP9qk7B4LDLWGrCCvXyMTlbrNB5M_A4BPaRs5W_W7KPmw4BS1Crvhd5wJ6VRSQvjZP9n_T2_yMGtTox6ZHcWlL5cuulwrkMks',
         }));
-        
+
         setMessages(displayMessages);
-        setShowConversations(false);
+        if (closeOnLoad) {
+          setShowConversations(false);
+        }
+      } else if (response.status === 404) {
+        // Session no longer exists — clear it
+        localStorage.removeItem('lastChatSessionId');
+        setSessionId(null);
       }
     } catch (error) {
       console.error('Error loading conversation:', error);
     }
-  };
+  }, []);
 
   const handleNewChat = () => {
     setMessages([]);
     setSessionId(null);
-    fetchConversations(); // Refresh conversation list
+    localStorage.removeItem('lastChatSessionId');
+    setShowConversations(false);
+    fetchConversations();
   };
   const deleteConversation = async (convSessionId) => {
     if (!confirm('Are you sure you want to delete this conversation?')) {
@@ -1977,6 +2114,7 @@ export default function Chatbot() {
         if (convSessionId === sessionId) {
           setMessages([]);
           setSessionId(null);
+          localStorage.removeItem('lastChatSessionId');
         }
         // Refresh conversations list
         fetchConversations();
@@ -1993,6 +2131,7 @@ export default function Chatbot() {
     file = null,
     modality = 'basic',
     attachIntent = 'document',
+    filePreview = null,
     options = {}
   ) => {
     const preferChat = options && typeof options === 'object' && options.preferChat === true;
@@ -2004,7 +2143,7 @@ export default function Chatbot() {
     const userPdfUrl =
       file && file.type === 'application/pdf' ? URL.createObjectURL(file) : null;
 
-    // Add user message
+    // Add user message — include image preview and PDF preview
     const userMessage = {
       id: messages.length + 1,
       type: 'user',
@@ -2012,6 +2151,8 @@ export default function Chatbot() {
       time: time,
       avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBkv4vcFz8KDsmGpfU3pVy6ZJh5z997ZJYeCKNEIQxq99GBj3o1fNlIG-k7gCaYHsnt4tCkKMkSeFcQSFH-8QlGqPhPxvR6n7CAOLGytqvlwvWz8rFeVwXyv-tNlI-QDRfZiOWM_TZB-tQ_xbBy1-jK1PdQ1f4eWsFWyj2tPzJ26751JuMDcwrsp8menuQUoML5AmxqNfT1ezcYhHjAuhY1T5YJbNpAd_aV7iBm0uFkLKTN4MW2rNIyNNKEyBYyGtRE1g37wKgDIzg',
       ...(userPdfUrl ? { pdfPreview: userPdfUrl, pdfName: file.name } : {}),
+      ...(file && file.type.startsWith('image/') && filePreview ? { imagePreview: filePreview, imageName: file.name } : {}),
+      ...(file && !file.type.startsWith('image/') && !userPdfUrl ? { fileName: file.name, fileSize: file.size } : {}),
     };
     setMessages(prev => [...prev, userMessage]);
 
@@ -2026,6 +2167,7 @@ export default function Chatbot() {
           symptoms: content,
           imageFile: file,
           modality,
+          sessionId,
         });
       } else if (file) {
         const formData = new FormData();
@@ -2070,15 +2212,19 @@ export default function Chatbot() {
           symptoms: content,
           imageFile: null,
           modality,
+          sessionId,
         });
       }
 
       if (data?.success !== false) {
-        // Store session ID for conversation continuity
-        if (data.session_id && !sessionId) {
-          setSessionId(data.session_id);
-          fetchConversations(); // Refresh conversation list when new session created
+        // Store session ID for conversation continuity — update on every response
+        const returnedSessionId = data.session_id || data?.data?.session_id;
+        if (returnedSessionId && returnedSessionId !== sessionId) {
+          setSessionId(returnedSessionId);
+          localStorage.setItem('lastChatSessionId', returnedSessionId);
         }
+        // Always refresh conversation list after every message, regardless of session ID change
+        fetchConversations();
 
         // Add AI response
         const diagnosisData = data?.data;
@@ -2207,7 +2353,7 @@ export default function Chatbot() {
 
                 {/* Messages */}
                 {messages.map((msg) => (
-                  <MessageBubble key={msg.id} message={msg} />
+                  <MessageBubble key={msg.id} message={msg} userProfile={userProfile} />
                 ))}
 
                 {/* Typing Indicator */}

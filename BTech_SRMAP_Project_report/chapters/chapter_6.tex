@@ -1,0 +1,184 @@
+
+\chapter{Hardware and Software Tools Used}
+
+This chapter lists the practical toolchain used to build and evaluate MedAI.
+
+\section{Development Environment}
+
+\begin{itemize}
+    \item \textbf{Operating system:} Windows 11 (development), Linux-compatible deployment target.
+    \item \textbf{Language runtimes:} Python 3.11 (backend and ML), JavaScript/Node.js 20 (frontend).
+    \item \textbf{IDE and tooling:} VS Code with Python and ESLint extensions, terminal-based workflow, Git version control.
+    \item \textbf{Hardware:} development on CPU; GPU (CUDA-compatible) recommended for full training runs.
+\end{itemize}
+
+\section{Frontend Stack}
+
+\begin{itemize}
+    \item \textbf{React 18.3.1:} component-based UI framework with hooks and context API.
+    \item \textbf{Vite 5.1.4:} fast development server and production build tool.
+    \item \textbf{React Router 6.22.0:} client-side routing with lazy loading and role-based \texttt{ProtectedRoute} component.
+    \item \textbf{Tailwind CSS 3.4.1:} utility-first CSS framework for responsive design.
+    \item \textbf{Framer Motion 11.0.5:} animation library for UI transitions.
+    \item \textbf{Lucide React 0.344.0:} icon library.
+    \item \textbf{Recharts 2.12.0:} data visualisation for health analytics charts.
+    \item \textbf{Axios 1.6.7:} HTTP client with interceptors for JWT token injection.
+    \item \textbf{@react-oauth/google 0.12.1:} Google OAuth integration.
+\end{itemize}
+
+\section{Backend and Data Stack}
+
+\begin{itemize}
+    \item \textbf{FastAPI 0.109.0:} asynchronous REST API framework with automatic OpenAPI documentation.
+    \item \textbf{MongoDB (Motor):} async MongoDB client for persistent healthcare entities.
+    \item \textbf{Redis:} runtime support for rate limiting (100 req/min per IP) and scheduler operations.
+    \item \textbf{Pydantic BaseSettings (pydantic-settings):} environment variable management and configuration via \texttt{backend/.env}.
+    \item \textbf{JWT (python-jose):} HS256 token signing with 60-minute access and 30-day refresh expiry.
+    \item \textbf{bcrypt (passlib):} password hashing.
+    \item \textbf{Uvicorn:} ASGI server for FastAPI deployment.
+    \item \textbf{python-dotenv:} \texttt{.env} file loading at startup.
+\end{itemize}
+
+\section{AI and ML Stack}
+
+\begin{itemize}
+    \item \textbf{PyTorch 2.2.0 + torchvision:} model training and inference framework~\cite{pytorch}.
+    \item \textbf{timm 0.9.12 (PyTorch Image Models):} pretrained EfficientNet (training) and EfficientNet (inference), ResNet50, and DenseNet121 architectures~\cite{timm}.
+    \item \textbf{MedMNIST 3.0.0:} standardised medical image benchmark datasets (four 2D subsets used)~\cite{medmnistv2}.
+    \item \textbf{Gemini API (google-generativeai):} LLM response generation (\texttt{gemini-2.5-flash}) and vision-enabled text extraction.
+    \item \textbf{OpenAI API:} alternative LLM provider (\texttt{gpt-3.5-turbo}).
+    \item \textbf{HuggingFace Inference API:} alternative LLM provider (\texttt{Mixtral-8x7B-Instruct-v0.1}).
+    \item \textbf{Ollama:} local LLM provider (\texttt{llama3}) for offline/privacy-sensitive deployments.
+    \item \textbf{ChromaDB (langchain-community):} persistent vector database for RAG document storage.
+    \item \textbf{FAISS (langchain-community):} in-memory vector index for fast semantic search.
+    \item \textbf{Sentence-Transformers (langchain-huggingface):} \texttt{all-MiniLM-L6-v2} CPU-friendly embedding model for RAG.
+    \item \textbf{LangChain (langchain-text-splitters):} \texttt{RecursiveCharacterTextSplitter} for document chunking.
+    \item \textbf{PIL (Pillow):} image preprocessing and format conversion.
+    \item \textbf{NumPy, pandas:} numerical computation and data handling.
+    \item \textbf{Matplotlib, seaborn:} training curve and confusion matrix visualisation.
+    \item \textbf{scikit-learn:} evaluation metrics (classification report, confusion matrix, AUC, kappa).
+    \item \textbf{tqdm:} progress bars for training loops.
+\end{itemize}
+
+\section{Supported MedMNIST Modalities}
+
+Table~\ref{tab:modalities_report} lists the four MedMNIST modalities trained and deployed in the MedAI image diagnosis pipeline, along with the backend modality keys used by \texttt{ImageDiagnosisService}.
+
+\begin{table}[H]
+\centering
+\caption{MedMNIST Modalities Trained and Deployed}
+\label{tab:modalities_report}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|l|l|c|l|l|l|}
+\hline
+\textbf{Backend Key} & \textbf{Dataset} & \textbf{Classes} & \textbf{Type} & \textbf{Domain} & \textbf{Weight File} \\
+\hline
+\texttt{skin}  & DermaMNIST  & 7  & Single-label & Dermatology   & \texttt{efficientnet\_skin\_disease.pth}  \\
+\texttt{chest} & ChestMNIST  & 14 & Multi-label  & Pulmonology   & \texttt{efficientnet\_chest\_disease.pth} \\
+\texttt{eye}   & OCTMNIST    & 4  & Single-label & Ophthalmology & \texttt{efficientnet\_eye\_disease.pth}   \\
+\texttt{brain} & OrganSMNIST & 11 & Single-label & Radiology     & \texttt{efficientnet\_brain\_disease.pth} \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\section{Training Notebook Structure}
+
+The training notebook \texttt{medical\_image\_classification.ipynb} is organised into 12 sections:
+\begin{enumerate}
+    \item \textbf{Setup:} package installation and imports.
+    \item \textbf{Configuration:} modality map, backend modality map, hyperparameters.
+    \item \textbf{Data Pipeline:} dataset overview, sample visualisation, transforms, data loaders.
+    \item \textbf{Model Architectures:} \texttt{get\_model()} factory for ResNet50, DenseNet121, EfficientNet.
+    \item \textbf{Training:} \texttt{train\_model()} with AdamW, ReduceLROnPlateau, early stopping.
+    \item \textbf{Evaluation:} \texttt{evaluate\_model()} computing accuracy, precision, recall, F1, AUC, kappa.
+    \item \textbf{Model Export:} \texttt{save\_model()} saving checkpoint with full metadata.
+    \item \textbf{Main Training Loop:} four subsections (8a--8d) for skin, chest, OCT, organ-S.
+    \item \textbf{Results Summary:} \texttt{results\_df} DataFrame with per-modality per-backbone metrics.
+    \item \textbf{Visualisations:} grouped bar chart, accuracy heatmap, best-model pie chart.
+    \item \textbf{Per-Modality Evaluation Detail:} confusion matrices and classification reports.
+    \item \textbf{Export:} \texttt{medmnist\_results.csv} and \texttt{medmnist\_summary.txt}.
+\end{enumerate}
+
+\section{Deployment-Oriented Assets}
+
+\begin{itemize}
+    \item Modality-specific EfficientNet checkpoints in \texttt{backend/models/weights/} (best model per modality from notebook training).
+    \item Training results exported to \texttt{medmnist\_results.csv} and \texttt{medmnist\_summary.txt}.
+    \item Medical document corpus in \texttt{backend/medical\_docs/} (four \texttt{.txt} files) for RAG ingestion.
+    \item Structured API contracts for chatbot diagnosis card rendering.
+    \item Environment variable configuration via \texttt{backend/.env} and \texttt{frontend/.env}.
+\end{itemize}
+
+\section{Technology Stack Summary}
+
+Table~\ref{tab:tech_stack} provides a consolidated view of the full technology stack used across all layers of the MedAI platform.
+
+\begin{table}[H]
+\centering
+\caption{MedAI Full Technology Stack Summary}
+\label{tab:tech_stack}
+\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.30\linewidth}|p{0.46\linewidth}|}
+\hline
+\textbf{Layer} & \textbf{Technology} & \textbf{Role in MedAI} \\
+\hline
+Frontend     & React 18.3.1 + Vite 5.1.4       & UI framework, build tool, lazy-loaded routing \\
+Frontend     & Tailwind CSS 3.4.1               & Responsive utility-first styling \\
+Frontend     & Recharts 2.12.0                  & Health analytics trend charts \\
+Frontend     & Axios 1.6.7                      & HTTP client with JWT interceptors \\
+Backend      & FastAPI 0.109.0                  & Async REST API, 14 router modules \\
+Backend      & Uvicorn                          & ASGI server \\
+Database     & MongoDB (Motor)                  & Persistent healthcare entities \\
+Database     & Redis                            & Rate limiting, scheduler support \\
+Auth         & python-jose (JWT HS256)          & Access + refresh token signing \\
+Auth         & passlib (bcrypt)                 & Password hashing \\
+Auth         & Google OAuth2                    & Social login \\
+ML Training  & PyTorch 2.2.0 + timm 0.9.12      & ResNet50, DenseNet121, EfficientNet \\
+ML Inference & timm 0.9.12 (EfficientNet)       & Production image classification \\
+ML Data      & MedMNIST 3.0.0                   & 4 standardised medical image datasets \\
+AI Service   & google-generativeai              & Gemini 2.5-flash LLM + vision \\
+AI Service   & openai / HuggingFace / Ollama    & Alternative LLM providers \\
+RAG          & ChromaDB + FAISS                 & Persistent + in-memory vector search \\
+RAG          & sentence-transformers            & \texttt{all-MiniLM-L6-v2} embeddings \\
+RAG          & LangChain text-splitters         & Document chunking \\
+\hline
+\end{tabular}
+\normalsize
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=4pt, minimum width=3.6cm, minimum height=1.0cm,
+              align=center, font=\small, fill=#1!12, draw=#1!60},
+  arr/.style={->, thick, draw=gray!60}
+]
+%% Row 1
+\node[box=blue]          (dev)   at (0,   0) {Development\\(Windows 11 / CPU)};
+\node[box=orange]        (train) at (4.8, 0) {Model Training\\(PyTorch + MedMNIST)};
+\node[box=green!60!black](ckpt)  at (9.6, 0) {EfficientNet\\Checkpoints};
+
+%% Row 2
+\node[box=gray]          (db)    at (0,  -2.2) {MongoDB + Redis\\(Atlas / local)};
+\node[box=red!70!black]  (api)   at (4.8,-2.2) {FastAPI + Uvicorn\\(Linux server / cloud)};
+\node[box=teal]          (fe)    at (9.6,-2.2) {React App\\(Vite build / CDN)};
+
+%% Row 3
+\node[box=purple]        (user)  at (4.8,-4.4) {End User\\(Browser / Mobile)};
+
+%% Arrows row 1
+\draw[arr] (dev)   -- (train);
+\draw[arr] (train) -- (ckpt);
+
+%% Arrows cross rows
+\draw[arr] (ckpt.south) -- ++(0,-0.5) -| (api.north);
+\draw[arr] (db)    -- (api);
+\draw[arr] (api)   -- (fe);
+
+%% Arrows to user
+\draw[arr] (api.south) -- (user.north);
+\draw[arr] (fe.south)  -- ++(0,-0.5) -| (user.north);
+\end{tikzpicture}
+\caption[MedAI deployment architecture.]{MedAI deployment architecture: from development and training through FastAPI backend to end-user browser.\label{fig:raspberi}}
+\end{figure}

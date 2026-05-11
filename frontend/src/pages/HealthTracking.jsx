@@ -5,35 +5,6 @@ import {
     Smile, Frown, Meh, Zap, Sparkles, Stethoscope, TestTube
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-
-function PrescriptionHealthBanner() {
-  const [ap, setAp] = useState(null);
-  useEffect(() => {
-    try { setAp(JSON.parse(localStorage.getItem('activePrescription') || 'null')); } catch {}
-  }, []);
-  if (!ap) return null;
-  return (
-    <div className="mx-6 mt-4 p-4 rounded-2xl bg-gradient-to-r from-blue-500/10 to-indigo-500/10 border border-blue-500/20 flex flex-wrap items-start gap-3">
-      <Sparkles className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-white">Active Health Condition: {ap.diagnosis}</p>
-        <div className="flex flex-wrap gap-3 mt-2">
-          {ap.medicines?.slice(0, 3).map((m, i) => (
-            <span key={i} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300">
-              <Stethoscope className="w-3 h-3" />{m.name} {m.dosage}
-            </span>
-          ))}
-          {ap.lab_tests?.length > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300">
-              <TestTube className="w-3 h-3" />{ap.lab_tests.join(', ')}
-            </span>
-          )}
-        </div>
-      </div>
-      <Link to="/prescriptions" className="text-xs text-blue-400 hover:underline flex-shrink-0">Prescription</Link>
-    </div>
-  );
-}
 import { 
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, 
     ResponsiveContainer, AreaChart, Area 
@@ -56,6 +27,8 @@ export default function HealthTracking() {
             .catch(() => {});
     }, []);
 
+    const [saveStatus, setSaveStatus] = useState(''); // 'success' | 'error' | ''
+
     const [formData, setFormData] = useState({
         bloodPressureSystolic: '',
         bloodPressureDiastolic: '',
@@ -72,16 +45,24 @@ export default function HealthTracking() {
 
     const logsDesc = [...healthLogs].sort((a, b) => (a.date < b.date ? 1 : -1));
     const latestLog = logsDesc[0];
+
+    // Normalize date to MM-DD regardless of whether it's "2026-05-05" or "2026-05-05T00:00:00"
+    const formatDate = (d) => {
+        if (!d) return '';
+        const s = typeof d === 'string' ? d : String(d);
+        return s.slice(5, 10); // "MM-DD"
+    };
+
     const bloodPressureData = logsDesc.slice(0, 14).reverse()
         .map(log => ({
-            date: log.date ? log.date.slice(5) : '',
+            date: formatDate(log.date),
             systolic: log.vital_signs?.blood_pressure_systolic,
             diastolic: log.vital_signs?.blood_pressure_diastolic,
         }))
         .filter(d => d.systolic);
     const weightData = logsDesc.slice(0, 14).reverse()
         .map(log => ({
-            date: log.date ? log.date.slice(5) : '',
+            date: formatDate(log.date),
             value: log.vital_signs?.weight,
         }))
         .filter(d => d.value);
@@ -126,6 +107,8 @@ export default function HealthTracking() {
             }
             
             setShowAddLog(false);
+            setSaveStatus('success');
+            setTimeout(() => setSaveStatus(''), 3000);
             // Reset form
             setFormData({
                 bloodPressureSystolic: '',
@@ -142,8 +125,8 @@ export default function HealthTracking() {
             });
         } catch (error) {
             console.error('Error saving health log:', error);
-            console.error('Error details:', error.response?.data); // More detailed error
-            alert(`Failed to save health log: ${error.response?.data?.detail || error.message}`);
+            setSaveStatus('error');
+            setTimeout(() => setSaveStatus(''), 4000);
         } finally {
             setLoading(false);
         }
@@ -193,10 +176,8 @@ export default function HealthTracking() {
         {
             icon: ThermometerSun,
             label: 'Temperature',
-            value: latestLog?.vital_signs?.temperature
-                ? (latestLog.vital_signs.temperature * 9 / 5 + 32).toFixed(1)
-                : '-',
-            unit: '°F',
+            value: latestLog?.vital_signs?.temperature ?? '-',
+            unit: '°C',
             trend: 'stable',
             status: latestLog?.vital_signs?.temperature ? 'tracked' : 'no data',
             color: 'text-orange-500',
@@ -244,13 +225,25 @@ export default function HealthTracking() {
                     </div>
                 </div>
 
-                <PrescriptionHealthBanner />
+                {/* Save status toast */}
+                {saveStatus === 'success' && (
+                    <div className="mx-6 mt-3 flex items-center gap-2 px-4 py-3 rounded-xl bg-green-500/15 border border-green-500/30 text-green-400 text-sm font-medium">
+                        <CheckCircle className="w-4 h-4 shrink-0" />
+                        Health log saved successfully! Your vitals and charts have been updated.
+                    </div>
+                )}
+                {saveStatus === 'error' && (
+                    <div className="mx-6 mt-3 flex items-center gap-2 px-4 py-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 text-sm font-medium">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        Failed to save health log. Please try again.
+                    </div>
+                )}
 
                 <div className="p-6 space-y-6">
                     {/* Add Log Form */}
                     {showAddLog && (
                         <div className="bg-card-dark border border-sidebar-border rounded-xl p-6">
-                            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6">Log Today's Metrics</h2>
+                            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6">Log Today&apos;s Metrics</h2>
                             <form onSubmit={handleSubmit} className="space-y-6">
                                 {/* Vitals Grid */}
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -320,15 +313,15 @@ export default function HealthTracking() {
                                         />
                                     </div>
 
-                                    {/* Temperature */}
+                    {/* Temperature */}
                                     <div>
                                         <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-2">
-                                            Temperature (°F)
+                                            Temperature (°C)
                                         </label>
                                         <input
                                             type="number"
                                             step="0.1"
-                                            placeholder="Enter temperature"
+                                            placeholder="e.g. 37.0"
                                             value={formData.temperature}
                                             onChange={(e) => handleInputChange('temperature', e.target.value)}
                                             className="w-full px-4 py-2 bg-surface-dark border border-sidebar-border rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-primary"
@@ -545,7 +538,7 @@ export default function HealthTracking() {
                                     </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                                     <XAxis dataKey="date" stroke="#9CA3AF" style={{ fontSize: '12px' }} />
-                                    <YAxis stroke="#9CA3AF" style={{ fontSize: '12px' }} domain={[75, 77]} />
+                                    <YAxis stroke="#9CA3AF" style={{ fontSize: '12px' }} domain={['auto', 'auto']} />
                                     <Tooltip
                                         contentStyle={{
                                             backgroundColor: '#1F2937',

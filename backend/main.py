@@ -28,9 +28,12 @@ async def lifespan(app: FastAPI):
     
     try:
         await redis_client.connect()
-        print("[OK] Redis connected")
+        if redis_client.client:
+            print("[OK] Redis connected")
+        else:
+            print("[WARN] Redis unavailable — rate limiting disabled (start Redis to enable)")
     except Exception as e:
-        print(f"[WARN] Redis connection warning: {e}")
+        print(f"[WARN] Redis unavailable — rate limiting disabled")
     
     # Start medicine reminder scheduler in background
     scheduler_task = None
@@ -60,7 +63,7 @@ app = FastAPI(
     title="MedAI Healthcare Platform",
     description="AI-powered healthcare platform with medical assistance",
     version="2.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 # CORS configuration

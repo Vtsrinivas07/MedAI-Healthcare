@@ -1,0 +1,273 @@
+
+\chapter{Design and Methodology}
+
+\section{System Architecture Overview}
+
+MedAI follows a layered architecture with four distinct tiers:
+\begin{itemize}
+    \item \textbf{Frontend layer:} React~18 + Vite~5 application with role-aware routing for patient, doctor, and admin workflows;
+    \item \textbf{API layer:} FastAPI~0.109.0 backend with 14 router modules, JWT authentication, rate limiting, and error handling middleware;
+    \item \textbf{Service layer:} modular AI, diagnosis, RAG, analytics, and notification services;
+    \item \textbf{Data layer:} MongoDB (Motor async client) for persistent storage and Redis for rate limiting and runtime support.
+\end{itemize}
+
+Figure~\ref{fig:architecture_report} shows the system-level arrangement of the main components.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=4pt, minimum width=3.8cm, minimum height=1.0cm,
+              align=center, font=\small, fill=blue!5, draw=blue!40},
+  db/.style={draw, cylinder, shape border rotate=90, aspect=0.25,
+             align=center, minimum height=1.0cm, minimum width=2.0cm,
+             fill=green!10, draw=green!50, font=\small},
+  arr/.style={->, thick, draw=gray!60},
+  lbl/.style={font=\footnotesize, midway, above, inner sep=2pt}
+]
+%% Main row — boxes at 0, 5.5, 11 (wider spacing)
+\node[box] (ui)  at (0,0)    {React + Vite\\Frontend};
+\node[box] (api) at (5.5,0)  {FastAPI Backend\\14 Routers};
+\node[box] (svc) at (11.0,0) {Service Layer\\AI, Diagnosis, RAG};
+
+%% Databases below API — spread wider
+\node[db] (mongo)  at (3.5,-2.8)  {MongoDB};
+\node[db] (redis)  at (7.0,-2.8)  {Redis};
+
+%% Model weights below Service
+\node[db] (models) at (11.0,-2.8) {Model Weights\\(4 modalities)};
+
+%% Arrows — horizontal with labels above (enough gap to avoid overlap)
+\draw[arr] (ui)  -- node[lbl]{HTTP/JSON} (api);
+\draw[arr] (api) -- node[lbl]{Services}  (svc);
+
+%% Arrows — vertical with labels beside
+\draw[arr] (api.south) -- ++(0,-0.6) -| node[font=\footnotesize, near start, left]{Persist} (mongo.north);
+\draw[arr] (api.south) -- ++(0,-0.6) -| node[font=\footnotesize, near start, right]{Cache}  (redis.north);
+\draw[arr] (svc.south) -- node[font=\footnotesize, right]{Inference} (models.north);
+\end{tikzpicture}
+\caption[High-level MedAI system architecture.]{High-level MedAI system architecture. The React frontend communicates with the FastAPI backend, which orchestrates data access, AI services, and diagnosis workflows.}
+\label{fig:architecture_report}
+\end{figure}
+
+This separation keeps the platform modular and allows individual subsystems to evolve without breaking the full product. The backend application is assembled in a single FastAPI entrypoint (\texttt{backend/main.py}) that manages startup and shutdown lifecycle events via an \texttt{asynccontextmanager} lifespan handler, connecting to MongoDB and Redis, starting the medicine reminder scheduler as a background \texttt{asyncio} task, and registering all middleware.
+
+\section{Backend Design}
+
+\subsection{Authentication and Authorisation}
+
+Authentication is implemented with JWT tokens (HS256 algorithm, 60-minute access token expiry, 30-day refresh token expiry), bcrypt password hashing via \texttt{passlib}, and Google OAuth support. The architecture supports three user roles: patient, doctor, and admin. Role information drives frontend route access and backend authorisation checks. The auth routes cover registration, login, Google token exchange, profile access, logout, and profile updates.
+
+\subsection{Router Modules}
+
+The backend includes 14 router modules registered under the \texttt{/api} prefix: \texttt{auth}, \texttt{chat}, \texttt{health}, \texttt{medicine}, \texttt{admin}, \texttt{doctor}, \texttt{lab\_test}, \texttt{product}, \texttt{prescription}, \texttt{analysis}, \texttt{order}, \texttt{consultations}, \texttt{diagnose}, and \texttt{diagnosis}. Each router exposes a focused subset of product behaviour.
+
+\subsection{Middleware Stack}
+
+The middleware stack includes three layers applied in order:
+\begin{itemize}
+    \item \textbf{CORS middleware:} configured for local development origins (\texttt{localhost:5173}, \texttt{localhost:3000}, \texttt{localhost:3001});
+    \item \textbf{RateLimitMiddleware:} constraining requests to 100 per minute per client IP using Redis as the counter store;
+    \item \textbf{error\_handler\_middleware:} normalising all unhandled exceptions into consistent JSON payloads.
+\end{itemize}
+
+\section{Frontend Design}
+
+The frontend uses React~18 with Vite~5 and implements lazy loading for all pages except the authentication flow (Login, Register, AuthSuccess), which are eagerly loaded as first-touch pages. Route structure is role-aware and enforces access control through a \texttt{ProtectedRoute} component that checks authentication status and role membership before rendering. The application includes 27 protected routes across three role groups:
+\begin{itemize}
+    \item \textbf{14 patient routes:} \texttt{/chatbot}, \texttt{/health-tracking}, \texttt{/medicines}, \texttt{/pharmacy}, \texttt{/lab-tests}, \texttt{/prescriptions}, \texttt{/nearby-doctors}, \texttt{/profile}, \texttt{/orders}, \texttt{/my-lab-tests}, \texttt{/consultations}, \texttt{/scan-medicines}, \texttt{/help}, \texttt{/about};
+    \item \textbf{7 doctor routes:} \texttt{/doctor/dashboard}, \texttt{/doctor/patients}, \texttt{/doctor/consultations}, \texttt{/doctor/appointments}, \texttt{/doctor/prescriptions}, \texttt{/doctor/profile}, \texttt{/doctor/settings};
+    \item \textbf{6 admin routes:} \texttt{/admin/dashboard}, \texttt{/admin/users}, \texttt{/admin/roles}, \texttt{/admin/analytics}, \texttt{/admin/settings}, \texttt{/admin/create-doctor}.
+\end{itemize}
+
+\section{Backbone Architectures}
+
+Three backbone architectures are evaluated per modality in the training notebook. \textbf{ResNet50} uses ImageNet-pretrained weights (\texttt{ResNet50\_Weights.IMAGENET1K\_V1}) with the final fully connected layer replaced to match the number of output classes; for grayscale inputs, the first convolutional layer is adapted to accept a single input channel. \textbf{DenseNet121} follows the same strategy, replacing the classifier head and adapting the initial convolution (\texttt{features.conv0}) for grayscale datasets. \textbf{EfficientNet} is instantiated via the \texttt{timm} library (\texttt{timm.create\_model('efficientnet\_b3', pretrained=True)}) with \texttt{in\_chans} set to match the dataset channel count, allowing native grayscale support without manual layer surgery. The production inference service uses EfficientNet (\texttt{efficientnet\_b0}) for its smaller footprint while loading the best checkpoint produced by the training notebook.
+
+\section{Training Configuration}
+
+All models are trained using the standard MedMNIST v2 train/validation/test splits~\cite{medmnistv2}. The training pipeline uses AdamW with a learning rate of $3\times10^{-4}$ and weight decay $10^{-4}$. The learning rate scheduler is \texttt{ReduceLROnPlateau} (mode=\texttt{max}, factor=0.5, patience=2). Early stopping is applied with patience 3 epochs based on validation accuracy. Batch size is 32 and training runs for up to 20 epochs.
+
+Algorithm~\ref{alg:training_report} presents the complete multi-architecture training procedure with early stopping and learning rate scheduling.
+
+\begin{algorithm}[H]
+\caption{Multi-Architecture Training with Early Stopping}
+\label{alg:training_report}
+\begin{algorithmic}[1]
+\REQUIRE MedMNIST modality $M$, architectures $\mathcal{A} = \{\text{ResNet50, DenseNet121, EfficientNet}\}$
+\ENSURE Best model weights $\theta^*$ and metrics for modality $M$
+\STATE Load train/val/test splits for modality $M$
+\STATE Initialise results dictionary $R \gets \{\}$
+\FOR{each architecture $a \in \mathcal{A}$}
+    \STATE Initialise model $f_\theta^a$ with ImageNet pretrained weights
+    \STATE Replace final layer to match $|C|$ output classes
+    \STATE Initialise AdamW: $\text{lr}=3\times10^{-4}$, $\text{wd}=10^{-4}$
+    \STATE Initialise ReduceLROnPlateau: factor=0.5, patience=2
+    \STATE $\text{best\_acc} \gets 0$,\ $\text{patience\_count} \gets 0$,\ $\theta_{\text{best}} \gets \theta$
+    \FOR{epoch $e = 1$ \textbf{to} MAX\_EPOCHS}
+        \FOR{each batch $(X, y)$ in train loader}
+            \STATE Augment: horizontal flip, rotation $\pm10^\circ$
+            \STATE Normalise: $X \gets \frac{X - \mu}{\sigma}$ (ImageNet stats)
+            \STATE Forward: $\hat{y} \gets f_\theta^a(X)$
+            \STATE $\mathcal{L} \gets \text{CrossEntropy}(\hat{y}, y)$ \textbf{or} $\text{BCEWithLogits}(\hat{y}, y)$
+            \STATE Backward and update $\theta$
+        \ENDFOR
+        \STATE $\text{val\_acc} \gets \text{Evaluate}(f_\theta^a, \text{val\_loader})$
+        \STATE Update scheduler with $\text{val\_acc}$
+        \IF{$\text{val\_acc} > \text{best\_acc}$}
+            \STATE $\text{best\_acc} \gets \text{val\_acc}$;\ $\theta_{\text{best}} \gets \theta$;\ $\text{patience\_count} \gets 0$
+        \ELSE
+            \STATE $\text{patience\_count} \gets \text{patience\_count} + 1$
+        \ENDIF
+        \IF{$\text{patience\_count} \geq 3$}
+            \STATE \textbf{break} \COMMENT{Early stopping}
+        \ENDIF
+    \ENDFOR
+    \STATE $R[a] \gets \text{Evaluate}(f_{\theta_{\text{best}}}^a, \text{test\_loader})$
+\ENDFOR
+\STATE $a^* \gets \arg\max_{a \in \mathcal{A}} R[a].\text{accuracy}$
+\STATE Save $f_{\theta}^{a^*}$ to \texttt{weights/<}$a^*$\texttt{>\_<}$M$\texttt{>\_disease.pth}
+\RETURN $f_{\theta}^{a^*}$, $R$
+\end{algorithmic}
+\end{algorithm}
+
+The loss function is \texttt{BCEWithLogitsLoss} for multi-label modalities (ChestMNIST) and \texttt{CrossEntropyLoss} for all single-label modalities. All input images are resized to $224\times224$ and normalised with ImageNet statistics ($\mu = [0.485, 0.456, 0.406]$, $\sigma = [0.229, 0.224, 0.225]$) for RGB channels. Grayscale datasets (ChestMNIST, OCTMNIST, OrganSMNIST) receive channel-specific normalisation ($\mu = [0.5]$, $\sigma = [0.5]$). Training augmentation includes random horizontal flips and $\pm10^\circ$ rotations.
+
+\subsection{Mathematical Formulations}
+
+\textbf{Loss Functions.} For single-label classification (skin, OCT, organ), cross-entropy loss is used:
+\begin{equation}
+\mathcal{L}_{\text{CE}} = -\sum_{i=1}^{C} y_i \log(\hat{y}_i)
+\end{equation}
+where $y_i$ is the ground truth label (one-hot encoded), $\hat{y}_i$ is the predicted probability for class $i$, and $C$ is the number of classes.
+
+For multi-label classification (ChestMNIST with 14 pathology labels), binary cross-entropy with logits is used:
+\begin{equation}
+\mathcal{L}_{\text{BCE}} = -\frac{1}{N}\sum_{i=1}^{N}\left[y_i \log(\sigma(z_i)) + (1-y_i)\log(1-\sigma(z_i))\right]
+\end{equation}
+where $z_i$ are the raw logits, $\sigma(z)$ is the sigmoid function, $y_i \in \{0,1\}$ are the binary labels, and $N$ is the number of labels.
+
+\textbf{Activation Functions.} For single-label classification, softmax converts logits to a probability distribution:
+\begin{equation}
+\text{softmax}(z_i) = \frac{e^{z_i}}{\sum_{j=1}^{C} e^{z_j}}
+\end{equation}
+
+For multi-label classification, sigmoid activation is applied independently to each label:
+\begin{equation}
+\sigma(z) = \frac{1}{1 + e^{-z}}
+\end{equation}
+
+\textbf{AdamW Optimiser.} The weight update rule with decoupled weight decay is:
+\begin{equation}
+\theta_{t+1} = \theta_t - \eta \left(\frac{m_t}{\sqrt{v_t} + \epsilon} + \lambda \theta_t\right)
+\end{equation}
+where $\eta$ is the learning rate ($3\times10^{-4}$), $m_t$ and $v_t$ are the first and second moment estimates, $\epsilon$ is a small constant for numerical stability, and $\lambda$ is the weight decay coefficient ($10^{-4}$).
+
+\textbf{Evaluation Metrics.} Model performance is assessed using accuracy, precision, recall, F1, AUC, and Cohen's kappa:
+\begin{align}
+\text{Accuracy}  &= \frac{\text{TP} + \text{TN}}{\text{TP} + \text{TN} + \text{FP} + \text{FN}} \\
+\text{Precision} &= \frac{\text{TP}}{\text{TP} + \text{FP}} \\
+\text{Recall}    &= \frac{\text{TP}}{\text{TP} + \text{FN}} \\
+\text{F1}        &= 2 \cdot \frac{\text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}} \\
+\kappa           &= \frac{p_o - p_e}{1 - p_e}
+\end{align}
+where TP, TN, FP, FN denote true positives, true negatives, false positives, and false negatives respectively, $p_o$ is the observed agreement, and $p_e$ is the expected agreement by chance. For multi-label tasks (ChestMNIST), \texttt{samples} averaging is used; for single-label tasks, \texttt{weighted} averaging is used. AUC is computed using one-vs-rest multi-class strategy for single-label tasks and the weighted average for multi-label tasks.
+
+\section{MedMNIST Modalities}
+
+The four modalities trained in the current implementation are summarised in Table~\ref{tab:modalities_design}. The backend modality keys used by \texttt{ImageDiagnosisService} are \texttt{skin}, \texttt{chest}, \texttt{eye}, and \texttt{brain}, which map to DermaMNIST, ChestMNIST, OCTMNIST, and OrganSMNIST respectively.
+
+\begin{table}[H]
+\centering
+\caption{MedMNIST Modalities Trained and Backend Modality Keys}
+\label{tab:modalities_design}
+\begin{tabular}{|l|l|l|c|l|l|}
+\hline
+\textbf{Modality} & \textbf{Dataset} & \textbf{Task} & \textbf{Classes} & \textbf{Type} & \textbf{Backend Key} \\
+\hline
+Skin    & DermaMNIST  & Multi-class & 7  & Single-label & \texttt{skin}  \\
+Chest   & ChestMNIST  & Multi-label & 14 & Multi-label  & \texttt{chest} \\
+OCT     & OCTMNIST    & Multi-class & 4  & Single-label & \texttt{eye}   \\
+Organ-S & OrganSMNIST & Multi-class & 11 & Single-label & \texttt{brain} \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Image Diagnosis Pipeline Design}
+
+The \texttt{ImageDiagnosisService} (\texttt{backend/services/\allowbreak{}image\_diagnosis\_service.py}) performs the following steps: modality normalisation, model selection, tensor preprocessing, inference, prediction formatting, disease context mapping, explanation generation, and response assembly. Table~\ref{tab:pipeline_steps} summarises each step with its input, processing, and output.
+
+\begin{table}[H]
+\centering
+\caption{Image Diagnosis Pipeline Steps}
+\label{tab:pipeline_steps}
+\begin{tabular}{|c|p{0.22\linewidth}|p{0.30\linewidth}|p{0.28\linewidth}|}
+\hline
+\textbf{Step} & \textbf{Component} & \textbf{Processing} & \textbf{Output} \\
+\hline
+1 & Modality resolver    & Normalise alias to key (\texttt{skin}/\texttt{chest}/\texttt{eye}/\texttt{brain}) & Canonical modality key \\
+2 & Model loader         & Scan weights dir, load EfficientNet checkpoint & Loaded model in eval mode \\
+3 & Preprocessor         & PIL decode, RGB convert, resize $224\times224$, normalise & Tensor $(1,C,224,224)$ \\
+4 & Inference            & \texttt{torch.no\_grad()} forward pass & Logits / probabilities \\
+5 & Post-processor       & Softmax (single-label) or sigmoid (multi-label) + threshold & Predicted class + confidence \\
+6 & Disease mapper       & \texttt{get\_full\_disease\_context()} lookup & Specialty, tests, treatment \\
+7 & RAG retrieval        & Semantic search in Chroma/FAISS & Top-$k$ medical snippets \\
+8 & LLM explanation      & Gemini prompt with prediction + context + snippets & Patient-friendly narrative \\
+9 & Response assembler   & Merge all fields + disclaimer & Structured JSON response \\
+\hline
+\end{tabular}
+\end{table}
+
+The service first determines which modality to use. If the user requests a known modality key (\texttt{skin}, \texttt{chest}, \texttt{eye}, \texttt{brain}), the system routes directly to that model. If the requested modality is \texttt{basic}, \texttt{normal}, or \texttt{general}, the \texttt{DiagnosisOrchestratorService} auto-detects the best available modality using a priority order: chest $\to$ skin $\to$ eye $\to$ brain.
+
+The model loading logic scans for weight files in \texttt{backend/models/weights/}. For each available file, the service extracts the model state dictionary and metadata, constructs the appropriate EfficientNet architecture, loads the weights, and sets the model to evaluation mode. Preprocessing uses PIL and torchvision transforms cached by image size.
+
+\subsection{Confidence Thresholds}
+
+The confidence threshold for single-label modalities (skin, eye, brain) is 0.6. For the multi-label chest modality, a sigmoid threshold of 0.35 is applied per label (lower than the training threshold of 0.5 to improve recall for clinical screening). Confidence normalisation for multi-label display is:
+\begin{equation}
+c_{\text{display}} = \text{clip}\left(0.10 + 0.85 \cdot \frac{c_{\text{raw}} - p_{\min}}{p_{\max} - p_{\min}},\ 0.10,\ 0.95\right)
+\end{equation}
+where $c_{\text{raw}}$ is the raw sigmoid probability and $p_{\min}$, $p_{\max}$ are the minimum and maximum probabilities across all 14 labels.
+
+\section{Diagnosis Orchestration and Response Design}
+
+The \texttt{DiagnosisOrchestratorService} (\texttt{backend/services/\allowbreak{}diagnosis\_orchestrator.py}) transforms the raw prediction into a structured response. Figure~\ref{fig:flowchart_report} shows the simplified diagnosis flow separating basic image description from clinical image inference.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.88\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.0cm and 2.5cm,
+    startstop/.style={draw, rounded rectangle, minimum width=2.6cm, minimum height=0.75cm, fill=gray!15, align=center, font=\small},
+    process/.style={draw, rectangle, minimum width=3.0cm, minimum height=0.75cm, fill=blue!5, align=center, font=\small},
+    decision/.style={draw, diamond, aspect=2.0, minimum width=2.6cm, minimum height=0.9cm, fill=orange!15, align=center, font=\small},
+    flow/.style={-Latex, thick}
+]
+\node[startstop] (start) {Upload image};
+\node[decision, below=1.0cm of start] (mode) {Mode?};
+\node[process, right=2.5cm of mode] (clinical) {Select modality\\(chest/skin/eye/brain)};
+\node[process, below=1.0cm of clinical] (infer) {EfficientNet inference\\(best model per modality)};
+\node[process, below=1.0cm of infer] (context) {Map disease context\\+ RAG + LLM explanation};
+\node[startstop, below=1.0cm of context] (end) {Return structured\\JSON response};
+\node[process, left=2.5cm of mode] (basic) {Gemini vision\\description};
+\draw[flow] (start) -- (mode);
+\draw[flow] (mode) -- node[above, font=\small]{medical} (clinical);
+\draw[flow] (clinical) -- (infer);
+\draw[flow] (infer) -- (context);
+\draw[flow] (context) -- (end);
+\draw[flow] (mode) -- node[above, font=\small]{general} (basic);
+\draw[flow] (basic.south) -- ++(0,-0.8cm) -- ($(basic.south |- end.west)$) -- (end.west);
+\end{tikzpicture}%
+}
+\caption[Image diagnosis flow.]{Image diagnosis flow. The system routes to either a general Gemini vision description or the clinical MedMNIST pipeline with disease context mapping and RAG-grounded LLM explanation.}
+\label{fig:flowchart_report}
+\end{figure}
+
+This response includes the decision path, prediction details, doctor mapping, treatment context, suggested tests, disease information, an explanation string, module routes, and a disclaimer. The orchestration service enforces a clear decision path. If the modality is \texttt{basic} or \texttt{general} and no trained models are available, the service uses the AI service to describe the image and returns a general visual summary with a disclaimer. For image-based medical modalities, the service delegates to \texttt{ImageDiagnosisService}, then enriches the result with contextual information from \texttt{get\_full\_disease\_context()} in \texttt{backend/models/disease\_mappings.py}.
+
+\section{RAG and AI Service Design}
+
+The \texttt{RAGService} (\texttt{backend/services/rag\_service.py}) ingests medical documents from \texttt{backend/medical\_docs/} into Chroma (persistent) and FAISS (in-memory) vector databases. Embeddings are computed lazily on first use using \texttt{HuggingFaceEmbeddings} with \texttt{all-MiniLM-L6-v2} on CPU, avoiding blocking API startup. The search method returns the top $k$ documents ranked by semantic similarity.
+
+The \texttt{AIService} (\texttt{backend/services/\allowbreak{}ai\_service.py}) supports Gemini (default: \texttt{gemini-2.5-flash}), OpenAI (\texttt{gpt-3.5-turbo}), HuggingFace (\texttt{Mixtral-8x7B-\allowbreak{}Instruct-v0.1}), and Ollama (\texttt{llama3}) through a provider-agnostic interface. The general response prompt instructs the model to act as a medical assistant, reply concisely, mention urgent warning signs when relevant, and avoid diagnosis or prescription behaviour. If no valid API key is configured, the service returns a structured configuration message rather than throwing an error.
+

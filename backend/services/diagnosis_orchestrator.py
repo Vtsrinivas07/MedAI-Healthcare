@@ -214,38 +214,47 @@ class DiagnosisOrchestratorService:
         modality: str,
         disease_context: dict,
     ) -> str:
+        # Fetch RAG context concurrently while building the prompt
         rag_context = ""
         if self.ai_service.rag_enabled and self.ai_service.rag_service:
             try:
                 docs = await self.ai_service.rag_service.search_medical_knowledge(
-                    query=f"{disease} symptoms diagnosis treatment specialist",
-                    k=3,
+                    query=f"{disease} {symptoms or ''}".strip(),
+                    k=2,  # Reduced from 3 to 2 for speed
                 )
                 if docs:
-                    rag_context = "\n\n".join([f"- {d.get('content', '')[:300]}" for d in docs])
+                    rag_context = "\n".join([f"- {d.get('content', '')[:200]}" for d in docs])
             except Exception as exc:
                 logger.warning(f"RAG lookup failed: {exc}")
 
         prompt = (
-            f"Diagnosis decision path: {decision_path} ({'image modality: ' + modality if decision_path == 'image' else 'symptom text model'}).\n"
-            f"Predicted disease: {disease}\n"
-            f"Confidence: {confidence:.1%}\n"
-            f"Patient symptoms: {symptoms or 'Not provided'}\n"
-            f"Recommended specialist: {disease_context.get('doctor', {}).get('specialty', 'General Physician')}\n"
-            f"Suggested tests: {', '.join(disease_context.get('tests', []))}\n\n"
-            f"RAG references:\n{rag_context or 'No external medical snippets available.'}\n\n"
-            "Generate a comprehensive medical explanation with these sections:\n"
-            "**1. Why This Prediction Was Made**\n"
-            "Explain the clinical reasoning and key findings that led to this diagnosis.\n\n"
-            "**2. What You Should Do Next**\n"
-            "Provide clear next steps including specialist consultation and timeline.\n\n"
-            "**3. Warning Signs**\n"
-            "List red-flag symptoms that require immediate medical attention.\n\n"
-            "**4. Using the App**\n"
-            "Mention relevant modules: doctor appointments, prescriptions, pharmacy, lab tests, medicine reminders, health tracking.\n\n"
-            "Keep the explanation clear, professional, and under 300 words. Use markdown formatting."
+            f"Predicted: **{disease}** ({confidence:.0%} confidence) via {decision_path}.\n"
+            f"Symptoms: {symptoms or 'Not provided'}\n"
+            f"Specialist: {disease_context.get('doctor', {}).get('specialty', 'General Physician')}\n"
+            f"Tests: {', '.join(disease_context.get('tests', [])[:3])}\n"
+            + (f"Medical references:\n{rag_context}\n" if rag_context else "")
+            + "\nWrite a brief medical explanation with these 4 sections (use ### headings exactly):\n\n"
+            "### Why This Prediction Was Made\n"
+            "2-3 sentences on clinical reasoning.\n\n"
+            "### What You Should Do Next\n"
+            "2-3 sentences: specialist, urgency, preparation.\n\n"
+            "### Warning Signs to Watch For\n"
+            "3-4 bullet points of red-flag symptoms.\n\n"
+            "### How This App Can Help\n"
+            "1-2 sentences on relevant app modules.\n\n"
+            "Keep total under 200 words. Be clear and compassionate."
         )
-        return await self.ai_service.get_simple_response(prompt, [])
+        return await self.ai_service.get_simple_response(
+            prompt,
+            [],
+            max_tokens=800,
+            system_prompt=(
+                "You are MedAI, a medical assistant. "
+                "Write the complete explanation exactly as requested with all 4 sections. "
+                "Do NOT stop early. Complete every section fully. "
+                "Use ### markdown headings. Be clear and compassionate."
+            ),
+        )
 
 
 _orchestrator_instance: Optional[DiagnosisOrchestratorService] = None

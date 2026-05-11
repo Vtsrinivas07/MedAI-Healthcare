@@ -50,6 +50,13 @@ class UserResponse(UserBase):
     role: UserRole
     created_at: datetime
     updated_at: datetime
+    # Doctor-specific fields
+    specialty: Optional[str] = None
+    consultation_fee: Optional[float] = None
+    experience_years: Optional[int] = None
+    bio: Optional[str] = None
+    qualification: Optional[str] = None
+    is_demo: Optional[bool] = None
     
     class Config:
         populate_by_name = True

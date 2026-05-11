@@ -1,10 +1,56 @@
 \documentclass[a4paper, 12pt, oneside]{book}
 \usepackage{amsmath, amssymb}
-\usepackage{graphicx, enumerate, multirow, fancyhdr}
+\usepackage{graphicx, multirow, fancyhdr}
 \usepackage{mathptmx, anyfontsize, setspace}
 \usepackage{indentfirst}
-\usepackage[total={5.5in, 9.5in},%
-     top=1in, left=1.5in, includefoot]{geometry}%
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{enumitem}
+\usepackage{caption}
+\captionsetup{skip=4pt, font=small}
+\usepackage{placeins}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\floatplacement{algorithm}{H}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, shapes.misc, fit, calc}
+%% Tighten List of Tables and List of Figures entry spacing
+\renewcommand{\l@table}{\@dottedtocline{1}{0em}{2.3em}}
+\renewcommand{\l@figure}{\@dottedtocline{1}{0em}{2.3em}}
+%% Use raggedbottom — prevents LaTeX from stretching inter-paragraph
+%% spacing to fill pages, which causes the large blank gaps
+\raggedbottom
+%% Tighten float separation so figures sit closer to text
+\setlength{\floatsep}{3pt plus 1pt minus 1pt}
+\setlength{\textfloatsep}{5pt plus 1pt minus 2pt}
+\setlength{\intextsep}{3pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
+%% Tighten list spacing globally
+\setlist{nosep, topsep=2pt, partopsep=0pt, parsep=0pt, itemsep=3pt}
+\setlist[itemize]{leftmargin=*, topsep=2pt, itemsep=3pt}
+\setlist[enumerate]{leftmargin=*, topsep=2pt, itemsep=3pt}
+%% Allow slightly loose line-breaking globally to handle long \texttt paths
+\sloppy
+%% Prevent widows and orphans
+\widowpenalty=10000
+\clubpenalty=10000
+%% No extra inter-paragraph spacing
+\setlength{\parskip}{0pt}
+%% Tighten display equation spacing
+\setlength{\abovedisplayskip}{4pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{4pt plus 2pt minus 2pt}
+\setlength{\abovedisplayshortskip}{2pt plus 1pt}
+\setlength{\belowdisplayshortskip}{2pt plus 1pt}
+\usepackage[a4paper,
+     top=25mm,
+     bottom=25mm,
+     left=20mm,
+     right=20mm,
+     includefoot]{geometry}%
 %%
 \usepackage{hyperref}
 \hypersetup{
@@ -96,7 +142,7 @@
 \makeatletter
 \def\@makechapterhead#1%
 {%
-   \vspace*{30\p@}%
+   \vspace*{2\p@}%
    {%
       \parindent \z@ \centering \normalfont
       \ifnum \c@secnumdepth >\m@ne
@@ -109,7 +155,7 @@
       \interlinepenalty\@M
       \fontsize{15.5}{20}\selectfont\bfseries% 
       \MakeUppercase{#1}\par\nobreak
-      \vskip 20\p@
+      \vskip 4\p@
    }%
 }%
 %%
@@ -127,8 +173,8 @@
          \addcontentsline{toc}{chapter}{#1}%
       \fi
    \chaptermark{#1}%
-   \addtocontents{lof}{\protect\addvspace{10\p@}}%
-   \addtocontents{lot}{\protect\addvspace{10\p@}}%
+   \addtocontents{lof}{\protect\addvspace{3\p@}}%
+   \addtocontents{lot}{\protect\addvspace{3\p@}}%
    \if@twocolumn
       \@topnewpage[\@makechapterhead{#2}]%
    \else
@@ -139,36 +185,36 @@
 %%
 \def\@makeschapterhead#1%
 {%
-   \vspace*{30\p@}%
+   \vspace*{2\p@}%
    {%
       \parindent \z@ \centering
       \normalfont
       \interlinepenalty\@M
       \fontsize{15.5}{20}\selectfont\bfseries  
       \MakeUppercase{#1}\par\nobreak
-      \vskip 20\p@
+      \vskip 4\p@
   }%
 }%
 %%
 \renewcommand\section{%
    \@startsection {section}{1}{\z@}%
-   {-3.5ex \@plus -1ex \@minus -.2ex}%
-   {2.3ex \@plus.2ex}%
+   {-1.5ex \@plus -0.5ex \@minus -.2ex}%
+   {0.6ex \@plus.2ex}%
    {\fontsize{13.5}{18}\selectfont\bfseries \MakeUppercase}%
 }%
 %%
 \renewcommand\subsection{%
    \@startsection{subsection}{2}{\z@}%
-   {-3.25ex\@plus -1ex \@minus -.2ex}%
-   {1.5ex \@plus .2ex}%
+   {-1.2ex\@plus -0.5ex \@minus -.2ex}%
+   {0.4ex \@plus .2ex}%
    {\fontsize{12}{14}\selectfont\bfseries}%
 }%
 %%
 \renewcommand\subsubsection{%
    \@startsection{subsubsection}{3}{\z@}%
-   {-3.25ex\@plus -1ex \@minus -.2ex}%
-   {1.5ex \@plus .2ex}%
-   {\normalfont\normalsize}%
+   {-1.0ex\@plus -0.5ex \@minus -.2ex}%
+   {0.3ex \@plus .2ex}%
+   {\normalfont\normalsize\bfseries}%
 }%
 %%
 \renewcommand\thesubsubsection%
@@ -176,6 +222,23 @@
 \thesubsection.(\@roman\c@subsubsection)
 }%
 %%
+%% TOC chapter entries: allow wrapping for long "Chapter N. TITLE" lines
+\renewcommand{\l@chapter}[2]{%
+  \ifnum \c@tocdepth >\m@ne
+    \addpenalty{-\@highpenalty}%
+    \vskip 1.0em \@plus\p@
+    \setlength\@tempdima{10em}%
+    \begingroup
+      \parindent \z@
+      \rightskip \@pnumwidth plus 4em   % allow ragged-right wrapping
+      \parfillskip -\@pnumwidth
+      \leavevmode \bfseries
+      \advance\leftskip\@tempdima
+      \hskip -\leftskip
+      #1\nobreak\hfil \nobreak\hb@xt@\@pnumwidth{\hss #2}\par
+      \penalty\@highpenalty
+    \endgroup
+  \fi}
 \renewcommand{\l@section}{\@dottedtocline{1}{4.8em}{2em}}%
 \renewcommand{\l@subsection}{\@dottedtocline{2}{9.6em}{2.8em}}%
 %%

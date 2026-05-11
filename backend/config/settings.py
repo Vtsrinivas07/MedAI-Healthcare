@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     
     # Google Gemini (FREE - Fast & High Quality)
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"  # Latest & fastest model
+    GEMINI_MODEL: str = "gemini-2.5-flash"  # Gemini 2.5 Flash
     
     # Hugging Face (FREE)
     HUGGINGFACE_API_KEY: Optional[str] = None

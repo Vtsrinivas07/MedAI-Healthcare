@@ -11,7 +11,6 @@ const PATIENT_NAV_ITEMS = [
   { path: '/medicines', icon: Bell, label: 'Medicine Reminders' },
   { path: '/pharmacy', icon: Pill, label: 'Pharmacy' },
   { path: '/lab-tests', icon: TestTubes, label: 'Lab Tests' },
-  { path: '/prescriptions', icon: FileText, label: 'My Prescriptions' },
 ];
 
 function ChatSidebar() {

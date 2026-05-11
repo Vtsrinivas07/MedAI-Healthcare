@@ -62,6 +62,8 @@ class AIService:
 
     async def extract_text_from_image(self, image_bytes: bytes, mime_type: str = "image/jpeg") -> str:
         """OCR / transcribe document-style images (lab reports, prescriptions) when Gemini is configured."""
+        if not image_bytes or len(image_bytes) < 50:
+            return "[Image text extraction failed: empty or too-small image data]"
         if self.provider == "gemini" and settings.GEMINI_API_KEY:
             try:
                 import google.generativeai as genai
@@ -69,7 +71,10 @@ class AIService:
 
                 genai.configure(api_key=settings.GEMINI_API_KEY)
                 model = genai.GenerativeModel(self.model)
-                img = Image.open(io.BytesIO(image_bytes))
+                try:
+                    img = Image.open(io.BytesIO(image_bytes))
+                except Exception as pil_err:
+                    return f"[Image text extraction failed: {pil_err}]"
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
                 img = AIService._resize_pil_for_vision(img, max_edge=1600)
@@ -199,9 +204,10 @@ class AIService:
             )
         
         default_system = (
-            "You are MedAI, a medical assistant. Reply fast, concise, and organized. "
-            "Use short headings and bullet points only when useful. Keep the answer under 150 words unless the user asks for more. "
-            "Do not repeat yourself. Always mention urgent warning signs when relevant. Do not diagnose or prescribe medications."
+            "You are MedAI, a concise medical assistant. "
+            "Reply in under 120 words. Use bullet points only when listing items. "
+            "Never repeat yourself. Mention urgent warning signs when relevant. "
+            "Do not diagnose or prescribe medications."
         )
         messages = [
             {
@@ -298,11 +304,19 @@ class AIService:
         
         # Configure Gemini
         genai.configure(api_key=settings.GEMINI_API_KEY)
-        model = genai.GenerativeModel(self.model)
+
+        generation_config = {
+            "temperature": temperature,
+            "max_output_tokens": max_tokens,
+        }
+
+        model = genai.GenerativeModel(
+            self.model,
+            generation_config=generation_config,
+        )
         
         # Convert messages to Gemini format
         system_prompt = ""
-        chat_history = []
         user_message = ""
         
         for msg in messages:
@@ -310,25 +324,24 @@ class AIService:
                 system_prompt = msg["content"]
             elif msg["role"] == "user":
                 user_message = msg["content"]
-            elif msg["role"] == "assistant":
-                chat_history.append({"role": "model", "parts": [msg["content"]]})
         
-        # Combine system prompt with first user message
-        if system_prompt:
-            full_message = f"{system_prompt}\n\nUser: {user_message}"
-        else:
-            full_message = user_message
-        
-        # Generate response
-        generation_config = {
-            "temperature": temperature,
-            "max_output_tokens": max_tokens,
-        }
-        response = await asyncio.to_thread(
-            model.generate_content,
-            full_message,
-            generation_config=generation_config,
-        )
+        full_message = f"{system_prompt}\n\nUser: {user_message}" if system_prompt else user_message
+
+        try:
+            from google.generativeai.types import RequestOptions
+            response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    model.generate_content,
+                    full_message,
+                    request_options=RequestOptions(timeout=60),
+                ),
+                timeout=65,
+            )
+        except (TypeError, ImportError):
+            response = await asyncio.wait_for(
+                asyncio.to_thread(model.generate_content, full_message),
+                timeout=65,
+            )
         
         return response.text
     

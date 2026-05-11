@@ -14,7 +14,6 @@ const PATIENT_NAV_ITEMS = [
   { path: '/medicines', icon: Pill, label: 'Medicine Reminders' },
   { path: '/pharmacy', icon: Pill, label: 'Pharmacy' },
   { path: '/lab-tests', icon: TestTubes, label: 'Lab Tests' },
-  { path: '/prescriptions', icon: FileText, label: 'My Prescriptions' },
   { path: '/profile', icon: Settings, label: 'Profile' },
 ];
 
